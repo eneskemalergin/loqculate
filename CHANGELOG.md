@@ -20,6 +20,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Codecov badge. Nothing was reaching Codecov; `main` is a protected branch and uploads need a token.
 
+### Fixed
+
+- **Plot files.** Figure names come from peptide IDs, and an ID with `/`, `\`, or `..` could save its figure outside `--output_path`. IDs with characters that Windows does not allow in file names, such as the `:` in UniMod notation, did not produce a normal file there. Each of `< > : " / \ | ? *` and every control character in an ID now becomes `_` in the file name, so every figure lands in the output directory.
+
 ---
 
 ## [0.4.1] - 2026-09-11

@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 
 from loqculate.config import DEFAULT_CV_THRESH, DEFAULT_STD_MULT
 from loqculate.models.base import CalibrationModel
+from loqculate.plotting._files import figure_path
 
 plt.style.use("seaborn-v0_8-whitegrid")
 
@@ -35,7 +36,7 @@ def plot_model_comparison(
     Parameters
     ----------
     models_dict:
-        Mapping of model label → fitted
+        Mapping of model label to fitted
         :class:`~loqculate.models.base.CalibrationModel` instance.  Example::
 
             {'Piecewise WLS': pw_model, 'Empirical CV': cv_model}
@@ -45,7 +46,10 @@ def plot_model_comparison(
     peptide_name:
         Figure title.
     output_path:
-        Directory or full path.  *None* → not saved.
+        Directory or full path.  In a directory the file is
+        ``<peptide_name>_comparison.png``, with each character that is not
+        valid in a file name replaced by ``_``.  If *None*, the figure is not
+        saved.
     show:
         Return figure instead of closing.
     std_mult, cv_thresh:
@@ -128,10 +132,7 @@ def plot_model_comparison(
     plt.tight_layout()
 
     if output_path is not None:
-        out = Path(output_path)
-        if out.is_dir():
-            out = out / f"{peptide_name}_comparison.png"
-        fig.savefig(out, bbox_inches="tight")
+        fig.savefig(figure_path(output_path, peptide_name, "_comparison"), bbox_inches="tight")
 
     if show:
         return fig

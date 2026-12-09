@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 
 from loqculate.config import DEFAULT_CV_THRESH
 from loqculate.models.cv_empirical import EmpiricalCV
+from loqculate.plotting._files import figure_path
 
 plt.style.use("seaborn-v0_8-whitegrid")
 
@@ -33,7 +34,9 @@ def plot_cv_profile(
     peptide_name:
         Figure title.
     output_path:
-        Directory or full file path for PNG output.  None → not saved.
+        Directory or full file path for PNG output.  In a directory the file
+        is ``<peptide_name>_cv.png``, with each character that is not valid in
+        a file name replaced by ``_``.  If *None*, the figure is not saved.
     show:
         Return the figure instead of closing it.
     cv_thresh:
@@ -63,10 +66,7 @@ def plot_cv_profile(
     plt.tight_layout()
 
     if output_path is not None:
-        out = Path(output_path)
-        if out.is_dir():
-            out = out / f"{peptide_name}_cv.png"
-        fig.savefig(out, bbox_inches="tight")
+        fig.savefig(figure_path(output_path, peptide_name, "_cv"), bbox_inches="tight")
 
     if show:
         return fig

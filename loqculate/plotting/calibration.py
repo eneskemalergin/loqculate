@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 
 from loqculate.config import DEFAULT_CV_THRESH, DEFAULT_STD_MULT
 from loqculate.models.base import CalibrationModel
+from loqculate.plotting._files import figure_path
 
 plt.style.use("seaborn-v0_8-whitegrid")
 
@@ -38,8 +39,9 @@ def plot_calibration(
     peptide_name:
         Title for the figure.
     output_path:
-        Directory (or full file path) to save the PNG.  If *None*, the figure
-        is not saved.
+        Directory (or full file path) to save the PNG.  In a directory the
+        file is ``<peptide_name>.png``, with each character that is not valid
+        in a file name replaced by ``_``.  If *None*, the figure is not saved.
     show:
         If *True*, the figure is returned (and displayed in interactive
         sessions); otherwise ``plt.close(fig)`` is called and *None* returned.
@@ -110,10 +112,7 @@ def plot_calibration(
     plt.tight_layout()
 
     if output_path is not None:
-        out = Path(output_path)
-        if out.is_dir():
-            out = out / f"{peptide_name}.png"
-        fig.savefig(out, bbox_inches="tight")
+        fig.savefig(figure_path(output_path, peptide_name), bbox_inches="tight")
 
     if show:
         return fig

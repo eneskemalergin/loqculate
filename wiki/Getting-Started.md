@@ -25,6 +25,8 @@ How each reader joins on that file is on [Input formats](Input-Formats). Generic
 
 `fit` writes `peptide`, `LOD`, `LOQ`, `slope`, `intercept_linear`, `intercept_noise`. Infinite LOD or LOQ is a stored result, not a crash. CV-only models leave the slope and intercept cells empty.
 
+With `--plot y`, each peptide gets one PNG in the output directory: `<peptide>.png` from `fit` (`<peptide>_cv.png` for `cv_empirical`) and `<peptide>_comparison.png` from `compare`. Each character that is not valid in a file name on Linux, macOS, or Windows (`< > : " / \ | ? *`) becomes `_`, so `PEPM(UniMod:35)IDE` is saved as `PEPM(UniMod_35)IDE.png`.
+
 `compare` writes overlay plots only. It does not write `figuresofmerit.csv`.
 
 ```bash
