@@ -11,6 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **Citation.** The README cites the Pino 2020 paper by its published title, journal, and DOI (*Journal of Proteome Research* 19(3), 1147-1153, doi:10.1021/acs.jproteome.9b00666). The previous entry gave another title and a DOI that belongs to an unrelated paper. `CITATION.cff` lists the paper under `references`.
 - A `vX.Y.Z` tag runs the same CI workflow before it creates a GitHub Release. Lint or test failure stops the release.
 - Linux 3.12 CI still prints a coverage report. It does not upload to Codecov.
 - Dependabot is one monthly PR into `dev`, grouping `uv` and GitHub Actions. Not one PR per package.

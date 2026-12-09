@@ -52,7 +52,7 @@ The [wiki](https://github.com/eneskemalergin/loqculate/wiki) has the details:
 
 If you use loqculate, cite the Pino 2020 method and this software:
 
-> Pino, L.K. et al. (2020). *Matrix-matched calibration curves for assay characterization in data-independent acquisition proteomics.* Analytical Chemistry. <https://doi.org/10.1021/acs.analchem.9b04826>
+> Pino, L.K. et al. (2020). *Matrix-matched calibration curves for assessing analytical figures of merit in quantitative proteomics.* Journal of Proteome Research, 19(3), 1147-1153. <https://doi.org/10.1021/acs.jproteome.9b00666>
 
 ```bibtex
 @software{ergin_loqculate_2026,

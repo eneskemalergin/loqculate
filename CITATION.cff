@@ -23,3 +23,26 @@ abstract: >
   optional plots. The default model is a closed-form piecewise fit
   (PiecewiseCF). Bootstrap LOQ is the default; an opt-in delta-method
   path is available for PiecewiseCF.
+references:
+  - type: article
+    title: "Matrix-Matched Calibration Curves for Assessing Analytical Figures of Merit in Quantitative Proteomics"
+    authors:
+      - family-names: Pino
+        given-names: Lindsay K.
+      - family-names: Searle
+        given-names: Brian C.
+      - family-names: Yang
+        given-names: Han-Yin
+      - family-names: Hoofnagle
+        given-names: Andrew N.
+      - family-names: Noble
+        given-names: William S.
+      - family-names: MacCoss
+        given-names: Michael J.
+    journal: "Journal of Proteome Research"
+    volume: 19
+    issue: "3"
+    start: 1147
+    end: 1153
+    year: 2020
+    doi: 10.1021/acs.jproteome.9b00666
