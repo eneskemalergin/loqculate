@@ -39,7 +39,7 @@ loqculate fit DATA MAP [--model piecewise_cf] [--fast]
 
 A peptide that raises during the fit or the LOD or LOQ computation is logged to stderr and still written, with `nan` for each value that was not computed. `inf` means undetermined, never an error. The run continues, and a closing line on stderr counts these peptides.
 
-`figuresofmerit.csv` has one row per peptide, in the order the peptides first appear in the input. A field with a comma or a quote is quoted. Rows go to `figuresofmerit.csv.tmp` first, which replaces an earlier `figuresofmerit.csv` only when every row is written, so a run stopped before then leaves the earlier table as it was.
+`figuresofmerit.csv` has one row per peptide, in the order the peptides first appear in the input. A field with a comma or a quote is quoted. Rows go to a new temporary file in the same directory first (`.figuresofmerit.csv.<random>.tmp`), which replaces an earlier `figuresofmerit.csv` only when every row is written, so a run stopped before then leaves the earlier table as it was.
 
 When a worker process fails, the peptides it was given are written as `nan`, and stderr names the error and counts them.
 

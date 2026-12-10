@@ -192,7 +192,7 @@ def test_interrupted_run_keeps_the_previous_table(tmp_path, monkeypatch) -> None
         cli.main()
 
     assert (tmp_path / "figuresofmerit.csv").read_text() == previous
-    assert not (tmp_path / "figuresofmerit.csv.tmp").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["curves.csv", "figuresofmerit.csv"]
 
 
 def test_each_plot_gets_its_peptides_own_observations(tmp_path, monkeypatch, thread_pool) -> None:
