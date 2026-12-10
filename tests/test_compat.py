@@ -4,16 +4,14 @@ Structure:
   * Interface/ABC compliance for both classes
   * MODEL_REGISTRY registration
   * Synthetic-data unit tests (deterministic, no external files)
-  * Regression tests against bench_real_data.json (OriginalWLS LOD / LOQ)
-  * Regression tests against bench_empirical.json (OriginalCV LOQ)
-
-Regression fixtures are skipped when the benchmark JSON or demo data files
-are absent (e.g. in minimal CI environments that only have tests/).
+  * Regression tests against the Pino 2020 scripts' outputs on the demo data,
+    stored in ``tests/fixtures/pino2020_demo_reference.csv`` (OriginalWLS LOD,
+    OriginalCV LOQ)
 """
 
 from __future__ import annotations
 
-import json
+import csv
 import math
 from pathlib import Path
 
@@ -30,12 +28,12 @@ from loqculate.models.base import CalibrationModel
 ROOT = Path(__file__).parent.parent
 DEMO_DATA = ROOT / "data" / "demo" / "one_protein.csv"
 DEMO_MAP = ROOT / "data" / "demo" / "filename2samplegroup_map.csv"
-BENCH_WLS = ROOT / "tmp" / "results" / "bench_real_data.json"
-BENCH_CV = ROOT / "tmp" / "results" / "bench_empirical.json"
+REFERENCE = Path(__file__).parent / "fixtures" / "pino2020_demo_reference.csv"
 
-needs_demo = pytest.mark.skipif(not DEMO_DATA.exists(), reason="demo data absent")
-needs_bench_w = pytest.mark.skipif(not BENCH_WLS.exists(), reason="bench_real_data.json absent")
-needs_bench_c = pytest.mark.skipif(not BENCH_CV.exists(), reason="bench_empirical.json absent")
+# lmfit's Levenberg-Marquardt (the script) and SciPy's TRF (the port) reach
+# different minima for this demo peptide: LOD 0.0401 in the script, 0.0285 in
+# the port.
+SOLVER_DIVERGES = {"DDTAQTVSEAR"}
 
 
 # ---------------------------------------------------------------------------
@@ -81,9 +79,14 @@ def _make_low_cv_curve(
 # ---------------------------------------------------------------------------
 
 
-def _bench_val(v) -> float:
-    """Convert JSON null (None) to inf for comparison; keep finite floats as-is."""
-    return np.inf if v is None else float(v)
+def _reference() -> dict[str, dict[str, float]]:
+    """Read the scripts' values per peptide; ``nan`` is what a script writes when it finds none."""
+    with open(REFERENCE, newline="") as fh:
+        rows = csv.DictReader(line for line in fh if not line.startswith("#"))
+        return {
+            row["peptide"]: {"wls_lod": float(row["wls_lod"]), "cv_loq": float(row["cv_loq"])}
+            for row in rows
+        }
 
 
 def _load_demo_peptides() -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -273,25 +276,14 @@ class TestOriginalWLSSynthetic:
 
 class TestOriginalCVSynthetic:
     def test_loq_exact_threshold(self):
-        """CV exactly at threshold should satisfy the <= rule (non-strict)."""
-        # 3 concentrations, 10 reps each. Design the CV at c=0.01 to be exactly 0.2
-        rng = np.random.default_rng(42)
-        n = 10
-        c_values = [0.001, 0.01, 0.1]
-        xs, ys = [], []
-        for c in c_values:
-            mean_sig = c * 1e7
-            # target_cv = 0.2 for c=0.01, 0 for others (but let's just set realistic values)
-            cv_target = 0.20 if c == 0.01 else 0.05
-            for _ in range(n):
-                xs.append(c)
-                ys.append(abs(mean_sig * rng.normal(1.0, cv_target)))
-        x, y = np.array(xs), np.array(ys)
-        m = OriginalCV(cv_thresh=0.20).fit(x, y)
-        # The LOQ must be at the first concentration with CV <= 0.20
-        loq = m.loq()
-        assert math.isfinite(loq)
-        assert loq > 0
+        """A CV equal to the threshold passes (``<=``); one just above it does not."""
+        x = np.repeat([0.001, 0.01, 0.1], 4)
+        y = np.array([1.0, 3.0, 1.0, 3.0, 8.0, 12.0, 8.0, 12.0, 95.0, 105.0, 95.0, 105.0])
+        cv_at_001 = OriginalCV().fit(x, y).cv_table_[0.01]
+
+        assert OriginalCV(cv_thresh=cv_at_001).fit(x, y).loq() == 0.01
+        below = np.nextafter(cv_at_001, 0.0)
+        assert OriginalCV(cv_thresh=below).fit(x, y).loq() == 0.1
 
     def test_all_high_cv_gives_inf(self):
         """All CVs above threshold → LOQ = inf."""
@@ -317,7 +309,8 @@ class TestOriginalCVSynthetic:
                 else:
                     ys.append(abs(c * 1e7 * rng.normal(1.0, 0.05)))
         m = OriginalCV(cv_thresh=0.20).fit(np.array(xs), np.array(ys))
-        assert m.loq() > 0, "LOQ must be a positive concentration, not the blank (0)"
+        assert m.cv_table_[0.0] < 0.20
+        assert m.loq() == 0.01, "LOQ must be the first positive concentration, not the blank (0)"
 
     def test_loq_is_min_good_concentration(self):
         """All positive concentrations have CV <= threshold → LOQ = min positive conc."""
@@ -334,76 +327,59 @@ class TestOriginalCVSynthetic:
 
 
 # ---------------------------------------------------------------------------
-# 4. Regression: OriginalWLS vs bench_real_data.json
+# 4. Regression: OriginalWLS vs old/calculate-loq.py
 # ---------------------------------------------------------------------------
 
 
-@needs_demo
-@needs_bench_w
-class TestOriginalWLSRegression:
-    """Compare OriginalWLS LOD/LOQ against the stored benchmark from the original script.
+@pytest.fixture(scope="module")
+def reference() -> dict[str, dict[str, float]]:
+    return _reference()
 
-    Tolerance note
-    --------------
-    The original script uses lmfit's Levenberg-Marquardt optimiser, while
-    OriginalWLS uses scipy's TRF (no lmfit dependency).  For the vast majority
-    of peptides the two solvers converge to the same solution (<0.01% rdiff).
-    For a handful (classified as 'diverge' in the benchmark) the local optima
-    differ by up to 29%.  These cases are expected and skipped.
-    LOQ values are omitted from value comparison because bootstrap CV is
-    highly sensitive to solver choice on each replicate; we only verify the
-    inf/finite category where both reference implementations agree.
+
+@pytest.fixture(scope="module")
+def wls_results() -> dict[str, dict[str, float]]:
+    """Fit OriginalWLS on every demo peptide; an exception fails the tests."""
+    results = {}
+    for pep, (x, y) in _load_demo_peptides().items():
+        m = OriginalWLS(n_boot=100, cv_thresh=0.2, std_mult=2.0).fit(x, y)
+        results[pep] = {"lod": m.lod(), "loq": m.loq()}
+    return results
+
+
+@pytest.fixture(scope="module")
+def cv_results() -> dict[str, float]:
+    """Fit OriginalCV on every demo peptide; an exception fails the tests."""
+    return {
+        pep: OriginalCV(cv_thresh=0.2).fit(x, y).loq()
+        for pep, (x, y) in _load_demo_peptides().items()
+    }
+
+
+class TestOriginalWLSRegression:
+    """Compare OriginalWLS LOD with ``old/calculate-loq.py`` on every demo peptide.
+
+    LOQ values are not compared: the script's bootstrap CV depends on the
+    solver's result on each replicate (lmfit Levenberg-Marquardt there, SciPy
+    TRF here), so borderline LOQs differ.  Only the case without an LOD is
+    checked, where no LOQ can exist with either solver.
     """
 
-    # 20% — matches the original benchmark's own lod_tol parameter.
+    # 20%, the agreement tolerance of benchmarks/bench_real_data.py.
     LOD_RTOL = 0.20
 
-    @pytest.fixture(scope="class")
-    def bench(self):
-        with open(BENCH_WLS) as f:
-            d = json.load(f)
-        return d["per_peptide"]
+    def test_every_reference_peptide_is_fitted(self, reference, wls_results):
+        assert set(wls_results) == set(reference)
+        assert len(reference) == 27
 
-    @pytest.fixture(scope="class")
-    def wls_results(self):
-        """Fit OriginalWLS on every peptide in one_protein.csv."""
-        peptides = _load_demo_peptides()
-        results = {}
-        for pep, (x, y) in peptides.items():
-            m = OriginalWLS(n_boot=100, cv_thresh=0.2, std_mult=2.0)
-            try:
-                m.fit(x, y)
-                results[pep] = {"lod": m.lod(), "loq": m.loq()}
-            except Exception as exc:  # noqa: BLE001
-                results[pep] = {"lod": np.inf, "loq": np.inf, "error": str(exc)}
-        return results
-
-    def test_lod_agreement(self, bench, wls_results):
-        """LOD should agree within LOD_RTOL for every peptide.
-
-        Peptides where the benchmark already documents an orig-vs-w1 divergence
-        (meaning lmfit LM and scipy TRF find different local minima) are
-        skipped — the OriginalWLS implementation cannot be expected to reproduce
-        lmfit's exact convergence path from a pure-scipy port.
-        """
+    def test_lod_agreement(self, reference, wls_results):
+        """Where the script finds an LOD, the port's LOD is within LOD_RTOL of it."""
         failures = []
-        for pep, bench_row in bench.items():
-            if pep not in wls_results:
+        for pep, ref in reference.items():
+            expected, got = ref["wls_lod"], wls_results[pep]["lod"]
+            if pep in SOLVER_DIVERGES or math.isnan(expected):
                 continue
-
-            # Skip peptides where the original script and loqculate's PiecewiseWLS
-            # already diverge — these are known solver-difference cases (lmfit LM
-            # vs scipy TRF) unrelated to compat correctness.
-            if bench_row.get("lod_cat_orig_w1", "").startswith("diverge"):
-                continue
-
-            expected = _bench_val(bench_row["orig_lod"])
-            got = wls_results[pep]["lod"]
-
-            if not math.isfinite(expected) and not math.isfinite(got):
-                continue  # both inf — agree
-            if not math.isfinite(expected) or not math.isfinite(got):
-                failures.append(f"{pep}: expected={expected:.6g}, got={got:.6g} (one is inf)")
+            if not math.isfinite(got):
+                failures.append(f"{pep}: expected={expected:.6g}, got={got}")
                 continue
             rdiff = abs(got - expected) / max(abs(expected), abs(got))
             if rdiff > self.LOD_RTOL:
@@ -411,96 +387,39 @@ class TestOriginalWLSRegression:
 
         assert not failures, f"{len(failures)} LOD regression failure(s):\n" + "\n".join(failures)
 
-    def test_loq_inf_category(self, bench, wls_results):
-        """Where no LOD can be found, OriginalWLS must also produce inf LOQ.
+    def test_no_lod_where_the_script_finds_none(self, reference, wls_results):
+        """Where the script writes nan for the LOD, the port gives inf, and so does its LOQ."""
+        no_lod = [pep for pep, ref in reference.items() if math.isnan(ref["wls_lod"])]
+        assert no_lod == ["RGEGFMVVTATGDNTFVGR", "SAADIVFLAPGLSAIIDALK"]
+        for pep in no_lod:
+            assert wls_results[pep]["lod"] == np.inf, pep
+            assert wls_results[pep]["loq"] == np.inf, pep
 
-        LOQ values are omitted from value comparison: they are extremely
-        sensitive to solver convergence on each bootstrap replicate (lmfit LM
-        vs scipy TRF).  Even with identical seeds, different solvers produce
-        different CV profiles, so borderline inf/finite LOQ outcomes differ.
-
-        The inf-category constraint is tested only for the strongest case: peptides
-        where BOTH reference implementations (orig + lq_w1) cannot even find an LOD
-        (``lod_cat_orig_w1 == 'both=inf'``).  If there is no LOD, there cannot be
-        a LOQ, regardless of solver.
-        """
-        failures = []
-        for pep, bench_row in bench.items():
-            if pep not in wls_results:
-                continue
-            # Use the most conservative condition: no LOD at all
-            if bench_row.get("lod_cat_orig_w1", "") != "both=inf":
-                continue
-            got_loq = wls_results[pep]["loq"]
-            got_lod = wls_results[pep]["lod"]
-            if math.isfinite(got_lod):
-                failures.append(f"{pep}: bench says LOD=inf but OriginalWLS LOD={got_lod:.6g}")
-            elif math.isfinite(got_loq):
-                failures.append(f"{pep}: LOD=inf but OriginalWLS LOQ={got_loq:.6g} (should be inf)")
-
-        assert not failures, f"{len(failures)} LOQ category failure(s):\n" + "\n".join(failures)
-
-    def test_inf_lod_agreement(self, bench, wls_results):
-        """Peptides where bench shows inf LOD should also have inf LOD from OriginalWLS."""
-        for pep, bench_row in bench.items():
-            if pep not in wls_results:
-                continue
-            if bench_row.get("lod_cat_orig_w1", "").startswith("diverge"):
-                continue  # known solver-difference case, skip
-            expected = _bench_val(bench_row["orig_lod"])
-            got = wls_results[pep]["lod"]
-            if not math.isfinite(expected):
-                assert not math.isfinite(got), (
-                    f"{pep}: bench LOD is inf but OriginalWLS returned {got}"
-                )
+    def test_solver_divergence_is_still_present(self, reference, wls_results):
+        """The peptides left out of the LOD comparison still differ by more than LOD_RTOL."""
+        for pep in SOLVER_DIVERGES:
+            expected, got = reference[pep]["wls_lod"], wls_results[pep]["lod"]
+            assert abs(got - expected) / max(expected, got) > self.LOD_RTOL, pep
 
 
 # ---------------------------------------------------------------------------
-# 5. Regression: OriginalCV vs bench_empirical.json
+# 5. Regression: OriginalCV vs old/loq_by_cv.py
 # ---------------------------------------------------------------------------
 
 
-@needs_demo
-@needs_bench_c
 class TestOriginalCVRegression:
-    """Compare OriginalCV LOQ against stored benchmark from the original loq_by_cv.py."""
+    """Compare OriginalCV LOQ with ``old/loq_by_cv.py`` on every demo peptide."""
 
-    @pytest.fixture(scope="class")
-    def bench(self):
-        with open(BENCH_CV) as f:
-            d = json.load(f)
-        return d["regression"]["per_peptide"]
-
-    @pytest.fixture(scope="class")
-    def cv_results(self):
-        """Fit OriginalCV on every peptide in one_protein.csv."""
-        peptides = _load_demo_peptides()
-        results = {}
-        for pep, (x, y) in peptides.items():
-            m = OriginalCV(cv_thresh=0.2)
-            try:
-                m.fit(x, y)
-                results[pep] = {"loq": m.loq()}
-            except Exception as exc:  # noqa: BLE001
-                results[pep] = {"loq": np.inf, "error": str(exc)}
-        return results
-
-    def test_loq_exact_match(self, bench, cv_results):
-        """OriginalCV LOQ must exactly match orig_loq (deterministic, no bootstrap)."""
+    def test_loq_exact_match(self, reference, cv_results):
+        """The LOQ equals the script's (deterministic, no bootstrap); its nan is the port's inf."""
+        assert set(cv_results) == set(reference)
         failures = []
-        for pep, bench_row in bench.items():
-            if pep not in cv_results:
-                continue
-            expected = _bench_val(bench_row["orig_loq"])
-            got = cv_results[pep]["loq"]
-
-            if not math.isfinite(expected) and not math.isfinite(got):
-                continue
-            if not math.isfinite(expected) or not math.isfinite(got):
-                failures.append(f"{pep}: expected={expected}, got={got} (one is inf)")
-                continue
-            # Exact match expected — both are first minimum CV concentration
-            if not math.isclose(got, expected, rel_tol=1e-9):
-                failures.append(f"{pep}: expected={expected:.6g}, got={got:.6g}")
+        for pep, ref in reference.items():
+            expected, got = ref["cv_loq"], cv_results[pep]
+            if math.isnan(expected):
+                if got != np.inf:
+                    failures.append(f"{pep}: script found no LOQ, port gave {got}")
+            elif got != expected:
+                failures.append(f"{pep}: expected={expected!r}, got={got!r}")
 
         assert not failures, f"{len(failures)} LOQ regression failure(s):\n" + "\n".join(failures)
