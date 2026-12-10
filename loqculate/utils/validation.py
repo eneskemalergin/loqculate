@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from typing import Optional
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -48,33 +48,78 @@ def check_curve(x: np.ndarray, y: np.ndarray, model: str) -> None:
         )
 
 
-def validate_concentration_map(conc_map_path: str) -> Optional[pd.DataFrame]:
-    """Load and sanity-check the concentration map file.
+def read_concentration_map(conc_map_path: str | Path) -> pd.DataFrame:
+    """Read the concentration map and return one concentration per run.
 
-    Writes warnings to stderr for common problems but does *not* raise so that
-    the main reader can produce a more context-rich error if needed.
+    The map is a CSV with columns ``filename`` and ``concentration``. Names and
+    values are stripped of surrounding whitespace. A row with a blank
+    concentration (empty or ``NA``) is skipped with a warning on stderr that
+    names the run.
+
+    Parameters
+    ----------
+    conc_map_path:
+        Path to the map.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns ``filename`` (str) and ``concentration`` (float), one row per run.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the map does not exist.
+    ValueError
+        If a column is missing, a concentration is not a number or is negative,
+        a filename appears more than once, or no run is left.
     """
-    try:
-        df = pd.read_csv(conc_map_path)
-    except Exception:
-        return None
-
-    if df.empty or "concentration" not in df.columns:
-        sys.stderr.write(
-            "WARNING: the concentration map appears to be blank or is missing "
-            'a "concentration" column. No curve points will be mapped.\n'
+    path = Path(conc_map_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Concentration map not found: {path}")
+    df = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
+    missing = sorted({"filename", "concentration"} - set(df.columns))
+    if missing:
+        raise ValueError(
+            f"The concentration map needs columns 'filename' and 'concentration'; missing: {missing}."
         )
-        return df
+    filename = df["filename"].fillna("").str.strip()
+    raw = df["concentration"].fillna("").str.strip()
+    keep = filename != ""
 
-    blank = df["concentration"].isna() | (df["concentration"].astype(str).str.strip() == "")
-    n_blank = int(blank.sum())
-    if n_blank:
+    blank = keep & raw.str.upper().isin(["", "NA", "NAN", "N/A"])
+    if blank.any():
         sys.stderr.write(
-            f"WARNING: {n_blank} row(s) in the concentration map have a "
-            f"blank/unannotated concentration value and will be skipped:\n"
+            f"WARNING: {int(blank.sum())} row(s) in the concentration map have a "
+            "blank concentration and are skipped:\n"
         )
-        fname_col = "filename" if "filename" in df.columns else df.columns[0]
-        for fname in df.loc[blank, fname_col].tolist():
-            sys.stderr.write(f"  {fname}\n")
+        for name in filename[blank]:
+            sys.stderr.write(f"  {name}\n")
+    keep &= ~blank
 
-    return df
+    filename, raw = filename[keep], raw[keep]
+    conc = pd.to_numeric(raw, errors="coerce")
+    bad = conc.isna()
+    if bad.any():
+        raise ValueError(
+            f"The concentration map has {int(bad.sum())} concentration(s) that are not numbers, "
+            f"for example {raw[bad].iloc[0]!r} for {filename[bad].iloc[0]!r}."
+        )
+    negative = conc < 0
+    if negative.any():
+        raise ValueError(
+            f"Concentrations must be >= 0; the map gives {conc[negative].iloc[0]} "
+            f"for {filename[negative].iloc[0]!r}."
+        )
+    duplicated = filename.duplicated(keep=False)
+    if duplicated.any():
+        names = sorted(set(filename[duplicated]))
+        raise ValueError(
+            f"The concentration map lists {names[:5]} more than once; "
+            "each run needs exactly one concentration."
+        )
+    if filename.empty:
+        raise ValueError("The concentration map has no run with a concentration.")
+    return pd.DataFrame(
+        {"filename": filename.to_numpy(dtype=str), "concentration": conc.to_numpy(dtype=float)}
+    )

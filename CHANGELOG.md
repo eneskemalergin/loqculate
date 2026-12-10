@@ -15,6 +15,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A `vX.Y.Z` tag runs the same CI workflow before it creates a GitHub Release. Lint or test failure stops the release.
 - Linux 3.12 CI still prints a coverage report. It does not upload to Codecov.
 - Dependabot is one monthly PR into `dev`, grouping `uv` and GitHub Actions. Not one PR per package.
+- **Concentration map.** The map is checked before any join: a file name listed twice, a concentration that is not a number, or a negative one raises `ValueError` naming the entry; spaces around names and values are stripped. Every format but generic joins its runs to the map the same way, and runs or map entries that do not match are reported on stderr. A read where no run matches raises `ValueError` instead of returning nothing. The generic format no longer opens the map.
+- **Missing areas** still count as 0 (not detected), as in the Pino 2020 scripts; the reader now reports how many it filled.
+- **Multiplier file.** A peptide listed twice, or a multiplier that is blank, zero, negative, or not a number, raises `ValueError`. Peptide IDs get the reader's `:` removal for DIA-NN and Spectronaut, and the number of peptides left out is reported.
 - **Piecewise fits.** `PiecewiseCF.fit` and `PiecewiseWLS.fit` raise `ValueError` for NaN or infinite values, a negative concentration, mismatched lengths, or fewer than three concentration levels; `PiecewiseWLS` accepted two. A linear segment whose observations share one concentration is fitted flat instead of through that one level: `config.KNOT_SEARCH_SINGULAR_THRESHOLD`, an absolute bound, is replaced by the relative `KNOT_SEARCH_SINGULAR_RTOL`. LOD and LOQ of the demo and full datasets in `data/` do not change.
 - **CV of a signal at or below zero.** A calibration level or grid point whose mean signal is zero or negative has no CV, so the LOQ is never placed there; a negative mean gave a negative CV that passed the threshold. This applies to `EmpiricalCV` and to the bootstrap and delta-method LOQs. `OriginalWLS` and `OriginalCV` keep the Pino 2020 scripts' rule. LOQs of the datasets in `data/` do not change.
 - **Delta-method LOQ** raises `ValueError` when `fit()` received weights other than the default `1/sqrt(x)`, which the CV grid needs at every concentration.
@@ -27,6 +30,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Duplicated observations.** A file name listed twice in the map duplicated observations in the Skyline and DIA-NN report readers, and a peptide listed twice in the multiplier file duplicated that peptide; both are rejected now.
+- **DIA-NN report** kept runs whose map concentration was blank, as NaN concentrations; they are skipped as in the other formats.
+- **Skyline** turned a map entry without data rows into an observation of a peptide named `nan`, which `fit` then fitted.
+- **Spectronaut** split `EG.PrecursorId` at every dot, so a modification with a decimal point merged charge states; it splits at the last dot.
+- **Byte-order mark.** A data file starting with a UTF-8 byte-order mark lost its first column name.
 - **PiecewiseWLS bootstrap.** A resample with one concentration level raised `IndexError` from the initial guess; it is now left out of the bootstrap as a NaN replicate.
 - **`EmpiricalCV.compute_loqs_bulk`** gives the same LOQ as fitting each peptide: a level a peptide was not measured at no longer breaks its sliding window, and a window below 1 raises `ValueError` instead of returning the first level. `EmpiricalCV` also rejects a window below 1.
 - **Per-level CV** is computed from values centred on their level's mean, so a mean far larger than the spread no longer cancels the variance.
