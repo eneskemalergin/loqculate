@@ -1,12 +1,15 @@
-"""OriginalWLS — verbatim port of old/calculate-loq.py process_peptide().
+"""OriginalWLS: a port of old/calculate-loq.py process_peptide(model='piecewise').
 
-Reproduces the exact numerical logic of the Pino 2020 WLS implementation:
-  - Parameter initialisation: slope from top-two concentration points
-  - Solver: scipy.optimize.least_squares (TRF), same parameterisation as lmfit
-  - LOD: intersection of flat noise floor and linear segment + std_mult * σ_noise
-  - LOQ: bootstrap CV, single-point rule (window=1, no sliding window)
+It keeps the Pino 2020 WLS logic:
+  - Parameter initialisation: slope from the top two concentration levels
+  - Solver: scipy.optimize.least_squares (TRF) with the lmfit parameterisation;
+    the script uses lmfit's Levenberg-Marquardt, so some fits reach another optimum
+  - LOD: intersection of the flat noise floor and the line, plus std_mult * sigma_noise
+  - LOQ: bootstrap CV, single-point rule (no sliding window)
   - Bootstrap seeding: per-replicate SeedSequence(i) for i in range(n_boot),
-    identical to _bootstrap_once() in the original script
+    as _bootstrap_once() in the script
+
+Where it differs from the script, see the OriginalWLS class docstring.
 """
 
 from __future__ import annotations
@@ -29,14 +32,14 @@ from loqculate.config import (
 from loqculate.models.base import CalibrationModel
 
 # ---------------------------------------------------------------------------
-# Module-level helpers (verbatim ports from calculate-loq.py)
+# Module-level helpers (ports of calculate-loq.py functions)
 # ---------------------------------------------------------------------------
 
 
 def _initialize_params_legacy(x: np.ndarray, y: np.ndarray) -> Tuple[float, float, float]:
     """2019 Pino init: slope from top-two points, noise from bottom point.
 
-    Verbatim port of ``initialize_params_legacy()`` in calculate-loq.py.
+    Port of ``initialize_params_legacy()`` in calculate-loq.py.
     """
     conc_list = sorted(set(x))
     top = conc_list[-1]
@@ -57,7 +60,7 @@ def _initialize_params_legacy(x: np.ndarray, y: np.ndarray) -> Tuple[float, floa
 
 
 def _orig_weights(x: np.ndarray) -> np.ndarray:
-    """Verbatim port of weight calculation in fit_by_lmfit_yang().
+    """Port of the weight calculation in fit_by_lmfit_yang().
 
     w_i = min(1 / (sqrt(x_i) + eps), DEFAULT_WEIGHT_CAP)
     """
@@ -71,7 +74,7 @@ def _residuals(params: np.ndarray, x: np.ndarray, y: np.ndarray, weights: np.nda
     """Weighted residuals for the piecewise model.
 
     params = [a, b, c_minus_b]  where  c = b + c_minus_b.
-    Verbatim port of fcn2min() in fit_by_lmfit_yang().
+    Port of fcn2min() in fit_by_lmfit_yang().
     """
     a, b, cmb = params
     c = b + cmb
@@ -110,24 +113,27 @@ def _calculate_lod_legacy(
     x: np.ndarray,
     y: np.ndarray,
     std_mult: float,
-    min_noise_points: int,
-    min_linear_points: int,
 ) -> Tuple[float, float]:
-    """LOD and noise std using the original piecewise formula.
+    """LOD and noise std from the script's piecewise formula.
 
-    Verbatim port of calculate_lod(model='piecewise') in calculate-loq.py.
+    Port of calculate_lod(model='piecewise') in calculate-loq.py, with the two
+    guards the script computes but does not return applied, and ``inf``
+    where the script's noise standard deviation is ``nan``.
 
-    Returns (lod, std_noise).  Returns (inf, inf) on any guard condition.
+    Returns (lod, std_noise), or (inf, inf) when the LOD is undetermined.
     """
     if a <= 0:
         return np.inf, np.inf
 
-    # Intersection of noise plateau (slope=0, intercept=c) and linear line
-    # (slope=a, intercept=b): c = a*x + b  ⟹  x = (c - b) / a
-    intersection = (b - c) / (0.0 - a)  # = (c - b) / a
+    # Intersection of the noise plateau (slope 0, intercept c) and the line
+    # (slope a, intercept b): c = a*x + b, so x = (c - b) / a.
+    intersection = (b - c) / (0.0 - a)
 
     noise_y = y[x.astype(float) < intersection]
-    std_noise = float(np.std(noise_y, ddof=1)) if len(noise_y) >= 1 else np.inf
+    if noise_y.size < 2:
+        # A sample standard deviation needs two points; the script gets nan here.
+        return np.inf, np.inf
+    std_noise = float(np.std(noise_y, ddof=1))
 
     lod = (c + std_mult * std_noise - b) / a
 
@@ -158,7 +164,7 @@ def _bootstrap_once_legacy(
 ) -> np.ndarray:
     """One bootstrap replicate: resample, refit, predict on x_grid.
 
-    Verbatim port of _bootstrap_once(df, new_x, seed, model='piecewise').
+    Port of _bootstrap_once(df, new_x, seed, model='piecewise').
     Uses per-replicate SeedSequence(seed) with pandas .sample() to match
     the original script's RNG stream exactly.
 
@@ -192,12 +198,16 @@ def _bootstrap_many_legacy(
     y: np.ndarray,
     x_grid: np.ndarray,
     n_boot: int,
-) -> dict:
+) -> Optional[dict]:
     """Bootstrap the model and compute CV on x_grid.
 
-    Verbatim port of bootstrap_many() in calculate-loq.py.
-    Seeds: 0, 1, …, n_boot-1 (matches _bootstrap_once(df, new_x, i)).
+    Port of bootstrap_many() in calculate-loq.py.  Seeds: 0, 1, ..., n_boot-1
+    (as _bootstrap_once(df, new_x, i)).  Returns None when there is no
+    bootstrap: ``n_boot`` below 1, where the script raises, or areas that are
+    all equal, where every resample would be redrawn forever.
     """
+    if n_boot < 1 or np.unique(y).size < 2:
+        return None
     rows = [_bootstrap_once_legacy(x, y, x_grid, i) for i in range(n_boot)]
     mat = np.vstack(rows)  # (n_boot, len(x_grid))
 
@@ -250,30 +260,41 @@ def _calculate_loq_legacy(
 
 
 class OriginalWLS(CalibrationModel):
-    """Verbatim port of calculate-loq.py ``process_peptide(model='piecewise')``.
+    """Port of calculate-loq.py ``process_peptide(model='piecewise')``.
 
-    Reproduces the exact Pino 2020 WLS logic:
+    Keeps the Pino 2020 WLS logic:
 
-    * Legacy initialisation (slope from top-two concentration points)
-    * scipy TRF solver with same bounds as lmfit (a ≥ 0, c_minus_b ≥ 0)
-    * LOD from intersection of flat noise floor and linear segment
-    * LOQ from bootstrap CV with **single-point rule** (no sliding window)
-    * Bootstrap seeding: ``SeedSequence(i)`` for ``i in range(n_boot)``,
-      identical to ``_bootstrap_once()`` in the original script
+    * Legacy initialisation (slope from the top two concentration levels)
+    * SciPy TRF solver with the lmfit bounds (a >= 0, c_minus_b >= 0)
+    * LOD from the intersection of the flat noise floor and the line
+    * LOQ from the bootstrap CV with the **single-point rule** (no sliding window)
+    * Bootstrap seeding: ``SeedSequence(i)`` for ``i in range(n_boot)``, as
+      ``_bootstrap_once()`` in the script
+
+    Differences from the script:
+
+    * The script fits with lmfit's Levenberg-Marquardt; TRF can reach another
+      optimum, so some LODs differ.
+    * An LOD above the highest concentration, or below the second-lowest one,
+      is ``inf``.  The script computes these guards but returns the unguarded
+      LOD.
+    * Fewer than two points below the knot give an ``inf`` LOD, where the
+      script's noise standard deviation and LOD are ``nan``.
+    * ``n_boot`` below 1, or areas that are all equal, give an ``inf`` LOQ
+      without a bootstrap.  The script raises, or redraws resamples forever.
 
     Parameters
     ----------
     std_mult:
-        Noise-floor multiplier for LOD (LOD = (c + std_mult·σ - b) / a).
+        Noise-floor multiplier for LOD (LOD = (c + std_mult * sigma - b) / a).
     cv_thresh:
         CV threshold for LOQ (strict inequality: CV < cv_thresh).
     n_boot:
         Number of bootstrap replicates.
     min_noise_points:
-        Minimum concentration levels below the LOD intersection.
+        Accepted and unused, as in the script's piecewise LOD rule.
     min_linear_points:
-        Minimum concentration levels above the LOD (not used in original guard,
-        kept for API compatibility).
+        Accepted and unused, as in the script's piecewise LOD rule.
     grid_points:
         Number of grid points from LOD to max(x) for the bootstrap CV sweep.
     """
@@ -332,22 +353,18 @@ class OriginalWLS(CalibrationModel):
         }
 
         # LOD (deterministic)
-        self._lod_val, self._std_noise = _calculate_lod_legacy(
-            a,
-            b,
-            c,
-            x,
-            y,
-            self.std_mult,
-            self.min_noise_points,
-            self.min_linear_points,
-        )
+        self._lod_val, self._std_noise = _calculate_lod_legacy(a, b, c, x, y, self.std_mult)
 
-        # Bootstrap + LOQ (only if LOD is finite)
+        # Bootstrap + LOQ (only if LOD is finite and a bootstrap is possible)
         if np.isfinite(self._lod_val):
             self._x_grid = np.linspace(self._lod_val, float(np.max(x)), num=self.grid_points)
             self._boot_summary = _bootstrap_many_legacy(x, y, self._x_grid, self.n_boot)
-            self._loq_val = _calculate_loq_legacy(self._boot_summary, self._lod_val, self.cv_thresh)
+            if self._boot_summary is None:
+                self._loq_val = np.inf
+            else:
+                self._loq_val = _calculate_loq_legacy(
+                    self._boot_summary, self._lod_val, self.cv_thresh
+                )
         else:
             self._loq_val = np.inf
             self._boot_summary = None

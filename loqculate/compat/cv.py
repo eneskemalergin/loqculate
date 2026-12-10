@@ -1,8 +1,8 @@
-"""OriginalCV — verbatim port of old/loq_by_cv.py calculate_LOQ_byCV().
+"""OriginalCV: a port of old/loq_by_cv.py calculate_LOQ_byCV().
 
-Reproduces the exact Pino 2020 empirical-CV logic:
+It keeps the Pino 2020 empirical-CV logic:
   - Per-concentration CV using ddof=1 (Bessel-corrected)
-  - LOQ = lowest concentration > 0 with CV ≤ cv_thresh (single-point, ≤ not <)
+  - LOQ = lowest concentration > 0 with CV <= cv_thresh (single-point, <= not <)
   - No LOD support
   - No sliding window
 """
@@ -19,16 +19,18 @@ from loqculate.utils.cv import vectorized_cv_stats
 
 
 class OriginalCV(CalibrationModel):
-    """Verbatim port of loq_by_cv.py ``calculate_LOQ_byCV()``.
+    """Port of loq_by_cv.py ``calculate_LOQ_byCV()``.
 
-    Reproduces the original empirical-CV LOQ rule exactly:
+    Keeps the script's empirical-CV LOQ rule:
 
     * Groups observations by concentration
-    * Computes CV = std(ddof=1) / mean per group
-    * LOQ = lowest concentration > 0 with CV **≤** ``cv_thresh``
-      (original uses ``<= 0.2``, not strict ``<``)
-    * **No LOD** (the original script does not compute one)
-    * **No sliding window** — single-point rule
+    * Computes CV = std(ddof=1) / mean per group, for any non-zero mean
+    * LOQ = lowest concentration > 0 with CV **<=** ``cv_thresh``
+      (the script uses ``<= 0.2``, not strict ``<``)
+    * **No LOD** (the script does not compute one)
+    * **No sliding window**: single-point rule
+    * Empty input, or areas and concentrations of different lengths, raise
+      ``ValueError``
 
     Parameters
     ----------
@@ -57,6 +59,12 @@ class OriginalCV(CalibrationModel):
     ) -> "OriginalCV":
         x = np.asarray(x, dtype=float)
         y = np.asarray(y, dtype=float)
+        if x.shape != y.shape:
+            raise ValueError(
+                f"OriginalCV.fit() needs one area per concentration, got {x.size} and {y.size}."
+            )
+        if x.size == 0:
+            raise ValueError("OriginalCV.fit() needs at least one observation.")
 
         self.x_ = x
         self.y_ = y

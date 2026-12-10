@@ -423,3 +423,67 @@ class TestOriginalCVRegression:
                 failures.append(f"{pep}: expected={expected!r}, got={got!r}")
 
         assert not failures, f"{len(failures)} LOQ regression failure(s):\n" + "\n".join(failures)
+
+
+# ---------------------------------------------------------------------------
+# 6. Where OriginalWLS and OriginalCV differ from the scripts on purpose
+# ---------------------------------------------------------------------------
+
+
+class TestOriginalWLSDifferencesFromScript:
+    """Each case where the port gives ``inf`` and old/calculate-loq.py does not.
+
+    The script's values in the docstrings come from ``process_peptide`` with
+    lmfit 1.3.4, 100 replicates, ``std_mult`` 2, and ``cv_thresh`` 0.2.
+    """
+
+    def test_one_point_below_the_knot_gives_inf_not_nan(self):
+        """One noise point has no sample standard deviation; the script writes LOD nan."""
+        m = OriginalWLS().fit([0, 0.5, 1, 2, 4, 8], [10, 50, 100, 200, 400, 800])
+        assert m.lod() == np.inf
+        assert m.loq() == np.inf
+
+    def test_lod_above_the_top_level_is_inf(self):
+        """The script returns its unguarded LOD of 12.46 here, above the top level 4."""
+        x = np.array([0, 0, 1, 1, 2, 2, 4, 4], dtype=float)
+        y = np.array([100, 300, 120, 280, 110, 290, 150, 330], dtype=float)
+        assert OriginalWLS().fit(x, y).lod() == np.inf
+
+    def test_lod_below_the_second_level_is_inf(self):
+        """The script returns its unguarded LOD of 0.052 here, below the second level 1."""
+        x = np.repeat([0.0, 1.0, 2.0, 4.0], 3)
+        y = np.where(x == 0, 100.0, 1000 * x + 50) + np.tile([0.0, 1.0, -1.0], 4)
+        m = OriginalWLS().fit(x, y)
+        assert m.lod() == np.inf
+        assert m.loq() == np.inf
+
+    def test_no_bootstrap_replicate_gives_an_inf_loq(self):
+        """With n_boot=0 the LOD is still computed and the LOQ is inf; the script raises."""
+        x, y = _make_simple_curve()
+        m = OriginalWLS(n_boot=0).fit(x, y)
+        assert math.isfinite(m.lod())
+        assert m.loq() == np.inf
+
+    def test_equal_areas_give_no_bootstrap(self):
+        """Every resample of equal areas is constant, so there is no bootstrap to redraw."""
+        from loqculate.compat.wls import _bootstrap_many_legacy
+
+        x = np.repeat([0.0, 1.0, 2.0], 3)
+        assert _bootstrap_many_legacy(x, np.full(x.size, 50.0), np.linspace(0, 2, 5), 10) is None
+
+    def test_min_noise_and_min_linear_points_are_unused(self):
+        """The script's piecewise LOD rule reads neither option, and the port keeps that."""
+        x, y = _make_simple_curve()
+        base = OriginalWLS(n_boot=10).fit(x, y)
+        other = OriginalWLS(n_boot=10, min_noise_points=9, min_linear_points=9).fit(x, y)
+        assert (other.lod(), other.loq()) == (base.lod(), base.loq())
+
+
+class TestOriginalCVInput:
+    def test_empty_input_is_rejected(self):
+        with pytest.raises(ValueError, match="at least one observation"):
+            OriginalCV().fit(np.array([]), np.array([]))
+
+    def test_lengths_must_match(self):
+        with pytest.raises(ValueError, match="one area per concentration"):
+            OriginalCV().fit(np.array([1.0, 2.0]), np.array([1.0]))

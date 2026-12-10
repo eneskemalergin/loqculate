@@ -6,7 +6,7 @@ Port of `old/loq_by_cv.py` `calculate_LOQ_byCV()`. No regression, no LOD, no sli
 
 ## Fit
 
-Groups by unique concentration. CV is Bessel-corrected std / mean (`vectorized_cv_stats`), `nan` when count $< 2$ or mean is 0.
+Empty input, or concentrations and areas of different lengths, raise `ValueError`. Groups by unique concentration. CV is Bessel-corrected std / mean (`vectorized_cv_stats`), `nan` when count $< 2$ or mean is 0.
 
 LOQ is computed during `fit()`:
 
@@ -16,7 +16,7 @@ $\tau$ is the constructor `cv_thresh` (default 0.20). Non-strict `<=`, matching 
 
 `loq(cv_thresh)` after fit ignores the argument and returns the stored value, so the CLI builds the model with `--cv_thresh`. The other model flags are unused, and a non-default value prints a warning.
 
-`lod()` is always $\infty`. `supports_lod()` is false.
+`lod()` is always $\infty$. `supports_lod()` is false.
 
 ## Predict
 
