@@ -133,6 +133,19 @@ def test_process_chunk_fast_refuses_non_cf() -> None:
         _process_chunk(x, y, peps, [(0, 3)], "piecewise_wls", {}, 2.0, 0.2, fast=True)
 
 
+def test_process_chunk_failed_fit_writes_nan_not_inf(capsys) -> None:
+    """A peptide whose fit raises gets nan LOD and LOQ, kept apart from undetermined inf."""
+    x = np.array([1.0, 1.0, 2.0, 2.0])
+    y = np.array([1.0, 1.1, 2.0, 2.1])
+    peps = np.array(["P"] * len(x))
+
+    rows = _process_chunk(x, y, peps, [(0, len(x))], "piecewise_cf", {}, 2.0, 0.2, False)
+
+    assert np.isnan(rows[0]["LOD"])
+    assert np.isnan(rows[0]["LOQ"])
+    assert "ERROR processing P" in capsys.readouterr().err
+
+
 def test_fast_uses_finite_delta_loq() -> None:
     """--fast with finite delta LOQ uses the analytical value (deterministic)."""
     x, y = _finite_delta_arrays()

@@ -59,7 +59,12 @@ def _process_chunk(
     cv_thresh: float,
     fast: bool = False,
 ) -> list[dict]:
-    """Process a chunk of peptides and return a list of result dicts."""
+    """Process a chunk of peptides and return a list of result dicts.
+
+    ``inf`` in ``LOD`` or ``LOQ`` means the value is undetermined for that
+    peptide.  When the fit or the LOD or LOQ computation raises, the error is
+    written to stderr and each value that was not computed stays ``nan``.
+    """
     if fast and model_name != "piecewise_cf":
         raise ValueError(f"--fast requires model 'piecewise_cf' (got {model_name!r}).")
 
@@ -71,7 +76,7 @@ def _process_chunk(
         x = x_sorted[start:end]
         y = y_sorted[start:end]
 
-        row = {"peptide": pep, "LOD": np.inf, "LOQ": np.inf}
+        row = {"peptide": pep, "LOD": np.nan, "LOQ": np.nan}
         try:
             model = model_class(**model_kwargs)
             model.fit(x, y)

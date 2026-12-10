@@ -37,7 +37,7 @@ loqculate fit DATA MAP [--model piecewise_cf] [--fast]
 
 `--fast`: [PiecewiseCF](PiecewiseCF) only. Delta LOQ first; bootstrap once if that value is infinite. Other models `sys.exit` with an error.
 
-A peptide that raises during fit is logged to stderr and still written with infinite LOD/LOQ. The run continues.
+A peptide that raises during the fit or the LOD or LOQ computation is logged to stderr and still written, with `nan` for each value that was not computed. `inf` means undetermined, never an error. The run continues.
 
 ## `compare`
 

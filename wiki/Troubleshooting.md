@@ -45,4 +45,4 @@ Header substrings, not extensions. Skyline needs `Total Area Fragment`, `Peptide
 
 ## `ERROR processing ...` on one peptide
 
-Logged to stderr. Row written with infinite LOD/LOQ. The run continues.
+Logged to stderr. The row is written with `nan` for each value that was not computed, so it cannot be mistaken for an undetermined (infinite) LOD or LOQ. The run continues.
