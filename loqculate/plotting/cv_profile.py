@@ -49,24 +49,32 @@ def plot_cv_profile(
     cvs = np.array([model.cv_table_[c] for c in concs])
 
     fig, ax = plt.subplots(figsize=(6, 4))
-    fig.suptitle(peptide_name)
+    try:
+        fig.suptitle(peptide_name)
 
-    ax.scatter(concs, cvs, color="steelblue", s=30, zorder=3)
-    ax.axhline(
-        cv_thresh, color="red", linestyle="--", linewidth=1.0, label=f"{cv_thresh:.0%} CV threshold"
-    )
-    if np.isfinite(loq):
-        ax.axvline(loq, color="c", linewidth=1.2, label=f"LOQ = {loq:.3e}")
+        ax.scatter(concs, cvs, color="steelblue", s=30, zorder=3)
+        ax.axhline(
+            cv_thresh,
+            color="red",
+            linestyle="--",
+            linewidth=1.0,
+            label=f"{cv_thresh:.0%} CV threshold",
+        )
+        if np.isfinite(loq):
+            ax.axvline(loq, color="c", linewidth=1.2, label=f"LOQ = {loq:.3e}")
 
-    ax.set_xlabel("concentration")
-    ax.set_ylabel("CV")
-    ax.set_ylim(bottom=0)
-    ax.ticklabel_format(style="sci", axis="x", scilimits=(0, 0))
-    ax.legend(fontsize=8)
-    plt.tight_layout()
+        ax.set_xlabel("concentration")
+        ax.set_ylabel("CV")
+        ax.set_ylim(bottom=0)
+        ax.ticklabel_format(style="sci", axis="x", scilimits=(0, 0))
+        ax.legend(fontsize=8)
+        plt.tight_layout()
 
-    if output_path is not None:
-        fig.savefig(figure_path(output_path, peptide_name, "_cv"), bbox_inches="tight")
+        if output_path is not None:
+            fig.savefig(figure_path(output_path, peptide_name, "_cv"), bbox_inches="tight")
+    except BaseException:
+        plt.close(fig)
+        raise
 
     if show:
         return fig

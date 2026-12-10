@@ -1,45 +1,28 @@
-"""CSV / TSV output helpers."""
+"""CSV output for the figures-of-merit table."""
 
 from __future__ import annotations
 
+import csv
 import os
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterable, Union
-
-import pandas as pd
+from typing import Callable, Iterator, Union
 
 
-def write_figures_of_merit(
-    rows: Iterable[dict],
-    output_path: Union[str, Path],
-    filename: str = "figuresofmerit.csv",
-) -> Path:
-    """Write the LOD/LOQ table to a CSV file.
+@contextmanager
+def stream_csv_writer(
+    output_file: Union[str, Path], columns: list[str]
+) -> Iterator[Callable[[dict], None]]:
+    """Write rows to a CSV file that appears only when every row is written.
 
-    Parameters
-    ----------
-    rows:
-        Iterable of dicts, each mapping column name → value.
-    output_path:
-        Directory in which to write the file.
-    filename:
-        Output filename (default ``figuresofmerit.csv``).
+    Rows go to ``<output_file>.tmp`` in the same directory.  When the ``with``
+    block ends normally, that file is synced to disk and renamed over
+    ``output_file``.  When the block raises, it is removed and an existing
+    ``output_file`` stays as it was.
 
-    Returns
-    -------
-    Path to the file that was written.
-    """
-    output_path = Path(output_path)
-    output_path.mkdir(parents=True, exist_ok=True)
-    out_file = output_path / filename
-
-    df = pd.DataFrame(list(rows))
-    df.to_csv(out_file, index=False)
-    return out_file
-
-
-def stream_csv_writer(output_file: Union[str, Path], columns: list[str]):
-    """Context manager that yields an append-writer for streaming results.
+    Each value is written as ``str(value)``, and a column missing from a row
+    is written empty.  Fields are quoted when needed, so an ID with a comma or
+    a quote stays one field.
 
     Usage
     -----
@@ -47,27 +30,21 @@ def stream_csv_writer(output_file: Union[str, Path], columns: list[str]):
     ...     for row in results:
     ...         write(row)
     """
-    output_file = Path(output_file)
-    output_file.parent.mkdir(parents=True, exist_ok=True)
+    target = Path(output_file)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + ".tmp")
+    try:
+        with open(partial, "w", newline="", encoding="utf-8") as fh:
+            writer = csv.writer(fh, lineterminator="\n")
+            writer.writerow(columns)
 
-    class _Writer:
-        def __init__(self, path: Path, cols: list) -> None:
-            self._path = path
-            self._cols = cols
-            self._fh = open(path, "w", newline="")
-            self._fh.write(",".join(cols) + "\n")
-            self._fh.flush()
+            def write(row: dict) -> None:
+                writer.writerow([str(row.get(c, "")) for c in columns])
 
-        def __call__(self, row: dict) -> None:
-            values = [str(row.get(c, "")) for c in self._cols]
-            self._fh.write(",".join(values) + "\n")
-            self._fh.flush()
-            os.fsync(self._fh.fileno())
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            self._fh.close()
-
-    return _Writer(output_file, columns)
+            yield write
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(partial, target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise

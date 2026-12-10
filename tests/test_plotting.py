@@ -58,30 +58,28 @@ def _cf(x: np.ndarray, y: np.ndarray) -> PiecewiseCF:
     return PiecewiseCF(n_boot_reps=10, seed=1).fit(x, y)
 
 
-@pytest.mark.parametrize(
-    ("plot", "expected_name"),
-    [
-        pytest.param(
-            lambda x, y, out: plot_calibration(_cf(x, y), x, y, "../escape", output_path=out),
-            ".._escape.png",
-            id="calibration",
+_PLOTS = [
+    pytest.param(
+        lambda x, y, out: plot_calibration(_cf(x, y), x, y, "../escape", output_path=out),
+        ".._escape.png",
+        id="calibration",
+    ),
+    pytest.param(
+        lambda x, y, out: plot_cv_profile(EmpiricalCV().fit(x, y), "../escape", output_path=out),
+        ".._escape_cv.png",
+        id="cv_profile",
+    ),
+    pytest.param(
+        lambda x, y, out: plot_model_comparison(
+            {"cf": _cf(x, y)}, x, y, "../escape", output_path=out
         ),
-        pytest.param(
-            lambda x, y, out: plot_cv_profile(
-                EmpiricalCV().fit(x, y), "../escape", output_path=out
-            ),
-            ".._escape_cv.png",
-            id="cv_profile",
-        ),
-        pytest.param(
-            lambda x, y, out: plot_model_comparison(
-                {"cf": _cf(x, y)}, x, y, "../escape", output_path=out
-            ),
-            ".._escape_comparison.png",
-            id="comparison",
-        ),
-    ],
-)
+        ".._escape_comparison.png",
+        id="comparison",
+    ),
+]
+
+
+@pytest.mark.parametrize(("plot", "expected_name"), _PLOTS)
 def test_plot_with_escaping_id_writes_inside_output_directory(
     tmp_path: Path, plot, expected_name: str
 ) -> None:
@@ -94,3 +92,24 @@ def test_plot_with_escaping_id_writes_inside_output_directory(
 
     assert [p.name for p in out.iterdir()] == [expected_name]
     assert [p.name for p in tmp_path.iterdir()] == ["out"]
+
+
+@pytest.mark.parametrize(("plot", "expected_name"), _PLOTS)
+def test_figure_is_closed_when_saving_fails(
+    tmp_path: Path, monkeypatch, plot, expected_name
+) -> None:
+    """A figure whose save raises is closed before the error reaches the caller."""
+    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
+
+    def _fail(self, *args, **kwargs):
+        raise OSError("disk full")
+
+    x, y = _calibration_arrays()
+    monkeypatch.setattr(Figure, "savefig", _fail)
+    open_before = plt.get_fignums()
+
+    with pytest.raises(OSError, match="disk full"):
+        plot(x, y, tmp_path)
+
+    assert plt.get_fignums() == open_before

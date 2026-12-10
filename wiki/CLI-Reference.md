@@ -22,8 +22,8 @@ loqculate compare --help
 | `--output_path` | cwd | Created if missing. |
 | `--plot` | `y` | `y` or `n`. |
 | `--format` | `auto` | See [Input formats](Input-Formats). |
-| `--chunk_size` | `100` | Peptides per worker batch (`fit`). |
-| `--n_threads` | `cpu_count - 2` | Worker processes. `-1` means all CPUs. |
+| `--chunk_size` | `100` | Peptides per worker batch (`fit`). At least 1. |
+| `--n_threads` | `cpu_count - 2` | Worker processes. At least 1; `-1` means all CPUs. |
 
 The LOD formula is not `noise + std_mult * sigma`. For the piecewise models it is $(c + \mathrm{std\_mult}\cdot\sigma - b)/a$. See [PiecewiseCF](PiecewiseCF).
 
@@ -37,7 +37,17 @@ loqculate fit DATA MAP [--model piecewise_cf] [--fast]
 
 `--fast`: [PiecewiseCF](PiecewiseCF) only. Delta LOQ first; bootstrap once if that value is infinite. Other models `sys.exit` with an error.
 
-A peptide that raises during the fit or the LOD or LOQ computation is logged to stderr and still written, with `nan` for each value that was not computed. `inf` means undetermined, never an error. The run continues.
+A peptide that raises during the fit or the LOD or LOQ computation is logged to stderr and still written, with `nan` for each value that was not computed. `inf` means undetermined, never an error. The run continues, and a closing line on stderr counts these peptides.
+
+`figuresofmerit.csv` has one row per peptide, in the order the peptides first appear in the input. A field with a comma or a quote is quoted. Rows go to `figuresofmerit.csv.tmp` first, which replaces an earlier `figuresofmerit.csv` only when every row is written, so a run stopped before then leaves the earlier table as it was.
+
+When a worker process fails, the peptides it was given are written as `nan`, and stderr names the error and counts them.
+
+Exit status:
+
+- `0`: every peptide was processed and at least one has a result. Some fits may have failed; stderr counts them.
+- `1`: a worker failed, no peptide has a result, or the input could not be read.
+- `2`: the command line is invalid, for example `--chunk_size 0`.
 
 ## `compare`
 

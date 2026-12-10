@@ -27,10 +27,11 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from tqdm import tqdm
 
 from loqculate import __version__
@@ -59,11 +60,12 @@ def _process_chunk(
     cv_thresh: float,
     fast: bool = False,
 ) -> list[dict]:
-    """Process a chunk of peptides and return a list of result dicts.
+    """Process a chunk of peptides and return one result dict per peptide, in chunk order.
 
     ``inf`` in ``LOD`` or ``LOQ`` means the value is undetermined for that
     peptide.  When the fit or the LOD or LOQ computation raises, the error is
-    written to stderr and each value that was not computed stays ``nan``.
+    written to stderr, each value that was not computed stays ``nan``, and the
+    row gets an ``error`` key with the message.
     """
     if fast and model_name != "piecewise_cf":
         raise ValueError(f"--fast requires model 'piecewise_cf' (got {model_name!r}).")
@@ -85,6 +87,7 @@ def _process_chunk(
             row.update(model.params_)
         except Exception as exc:
             sys.stderr.write(f"ERROR processing {pep}: {exc}\n")
+            row["error"] = str(exc)
 
         results.append(row)
 
@@ -107,7 +110,14 @@ def _loq_for_cli(model: object, *, cv_thresh: float, fast: bool) -> float:
     return float(model.loq(cv_thresh, method="bootstrap"))
 
 
-def _run_fit(args: argparse.Namespace) -> None:
+def _run_fit(args: argparse.Namespace) -> int:
+    """Fit every peptide, write ``figuresofmerit.csv``, and return the exit status.
+
+    The table has one row per peptide, in the order the peptides first appear
+    in the input.  It replaces an earlier table only when every row is written.
+    The status is 1 when a chunk of peptides could not be processed or no
+    peptide has a result, and 0 otherwise.
+    """
     if args.fast and args.model != "piecewise_cf":
         sys.exit(
             f"--fast requires --model piecewise_cf (got {args.model!r}). "
@@ -119,18 +129,21 @@ def _run_fit(args: argparse.Namespace) -> None:
     if args.multiplier_file:
         data = apply_multiplier(data, args.multiplier_file)
 
-    # Sort contiguously by peptide for zero-copy IPC
-    sort_idx = np.argsort(data.peptide, kind="stable")
+    # Each peptide's observations sit together, peptides in order of first
+    # appearance, so a chunk is one contiguous slice of the three arrays.
+    codes, uniq_peps = pd.factorize(data.peptide)
+    sort_idx = np.argsort(codes, kind="stable")
     peps_s = data.peptide[sort_idx]
     x_s = data.concentration[sort_idx]
     y_s = data.area[sort_idx]
 
-    uniq_peps, group_starts = np.unique(peps_s, return_index=True)
-    group_ends = np.append(group_starts[1:], len(peps_s))
+    counts = np.bincount(codes, minlength=len(uniq_peps))
+    group_ends = np.cumsum(counts)
+    group_starts = group_ends - counts
 
     cs = args.chunk_size
     chunk_list = [
-        list(zip(group_starts[i : i + cs], group_ends[i : i + cs]))
+        list(zip(group_starts[i : i + cs].tolist(), group_ends[i : i + cs].tolist()))
         for i in range(0, len(uniq_peps), cs)
     ]
 
@@ -149,50 +162,77 @@ def _run_fit(args: argparse.Namespace) -> None:
     columns = ["peptide", "LOD", "LOQ", "slope", "intercept_linear", "intercept_noise"]
 
     n_threads = args.n_threads if args.n_threads != -1 else None
+    n_peptides = len(uniq_peps)
+    n_fit_failed = 0
+    n_lost = 0
 
     with stream_csv_writer(fom_path, columns) as write_row:
         with ProcessPoolExecutor(max_workers=n_threads) as executor:
-            futures = [
-                executor.submit(
-                    _process_chunk,
-                    x_s,
-                    y_s,
-                    peps_s,
-                    chunk,
-                    args.model,
-                    model_kwargs,
-                    args.std_mult,
-                    args.cv_thresh,
-                    args.fast,
+            # A worker gets only its chunk's slice, with positions relative to it.
+            futures = []
+            for chunk in chunk_list:
+                lo, hi = chunk[0][0], chunk[-1][1]
+                futures.append(
+                    executor.submit(
+                        _process_chunk,
+                        x_s[lo:hi],
+                        y_s[lo:hi],
+                        peps_s[lo:hi],
+                        [(s - lo, e - lo) for s, e in chunk],
+                        args.model,
+                        model_kwargs,
+                        args.std_mult,
+                        args.cv_thresh,
+                        args.fast,
+                    )
                 )
-                for chunk in chunk_list
-            ]
 
-            for future in tqdm(
-                as_completed(futures), total=len(futures), desc="processing peptides"
+            for chunk, future in tqdm(
+                zip(chunk_list, futures), total=len(futures), desc="processing peptides"
             ):
                 try:
-                    for row in future.result():
-                        write_row(row)
-
-                        if args.plot == "y":
-                            _plot_one(row, x_s, y_s, peps_s, args)
+                    rows = future.result()
                 except Exception as exc:
-                    sys.stderr.write(f"Chunk error: {exc}\n")
+                    sys.stderr.write(
+                        f"ERROR: a worker failed on {len(chunk)} peptides starting at "
+                        f"{peps_s[chunk[0][0]]} ({type(exc).__name__}: {exc}); "
+                        "they are written as nan.\n"
+                    )
+                    rows = [
+                        {"peptide": str(peps_s[s]), "LOD": np.nan, "LOQ": np.nan} for s, _ in chunk
+                    ]
+                    n_lost += len(chunk)
+                else:
+                    n_fit_failed += sum("error" in row for row in rows)
+
+                for row, (s, e) in zip(rows, chunk):
+                    write_row(row)
+                    if args.plot == "y":
+                        _plot_one(row, x_s[s:e], y_s[s:e], args)
 
     sys.stdout.write(f"Results written to {fom_path}\n")
+    if n_fit_failed:
+        sys.stderr.write(
+            f"WARNING: {n_fit_failed} of {n_peptides} peptides could not be fitted and are "
+            "written as nan; their errors are above.\n"
+        )
+    if n_lost:
+        sys.stderr.write(
+            f"ERROR: {n_lost} of {n_peptides} peptides were not processed because a worker "
+            "failed.\n"
+        )
+    if n_fit_failed + n_lost == n_peptides:
+        sys.stderr.write("ERROR: no peptide has a result.\n")
+        return 1
+    return 1 if n_lost else 0
 
 
-def _plot_one(row, x_s, y_s, peps_s, args):
-    """Fit and plot a single peptide (called from the main process)."""
+def _plot_one(row: dict, x: np.ndarray, y: np.ndarray, args: argparse.Namespace) -> None:
+    """Fit and plot one peptide from its own observations (called from the main process)."""
     from loqculate.models import MODEL_REGISTRY
     from loqculate.plotting import plot_calibration, plot_cv_profile
 
     pep = row["peptide"]
-    mask = peps_s == pep
-    x = x_s[mask]
-    y = y_s[mask]
-
     try:
         model = MODEL_REGISTRY[args.model]()
         model.fit(x, y)
@@ -250,6 +290,28 @@ def _run_compare(args: argparse.Namespace) -> None:
     sys.stdout.write(f"Comparison plots written to {output_dir}\n")
 
 
+def _at_least_one(text: str) -> int:
+    """Parse an integer of at least 1 (``--chunk_size``)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected an integer, got {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
+def _worker_count(text: str) -> int:
+    """Parse a worker count: an integer of at least 1, or -1 for all CPUs (``--n_threads``)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected an integer, got {text!r}") from None
+    if value < 1 and value != -1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, or -1 for all CPUs; got {value}")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level ``loqculate`` argument parser with fit/compare subcommands."""
     _default_threads = max(1, (os.cpu_count() or 1) - 2)
@@ -290,9 +352,17 @@ def build_parser() -> argparse.ArgumentParser:
             "generic",
         ],
     )
-    shared.add_argument("--chunk_size", default=DEFAULT_CHUNK_SIZE, type=int)
     shared.add_argument(
-        "--n_threads", default=_default_threads, type=int, help="Worker processes (-1 = all CPUs)"
+        "--chunk_size",
+        default=DEFAULT_CHUNK_SIZE,
+        type=_at_least_one,
+        help="Peptides per worker task",
+    )
+    shared.add_argument(
+        "--n_threads",
+        default=_default_threads,
+        type=_worker_count,
+        help="Worker processes (-1 = all CPUs)",
     )
 
     p_fit = sub.add_parser(
@@ -340,7 +410,9 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "fit":
-        _run_fit(args)
+        status = _run_fit(args)
+        if status:
+            sys.exit(status)
     elif args.command == "compare":
         _run_compare(args)
 

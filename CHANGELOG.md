@@ -18,6 +18,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Concentration map.** The map is checked before any join: a file name listed twice, a concentration that is not a number, or a negative one raises `ValueError` naming the entry; spaces around names and values are stripped. Every format but generic joins its runs to the map the same way, and runs or map entries that do not match are reported on stderr. A read where no run matches raises `ValueError` instead of returning nothing. The generic format no longer opens the map.
 - **Missing areas** still count as 0 (not detected), as in the Pino 2020 scripts; the reader now reports how many it filled.
 - **Multiplier file.** A peptide listed twice, or a multiplier that is blank, zero, negative, or not a number, raises `ValueError`. Peptide IDs get the reader's `:` removal for DIA-NN and Spectronaut, and the number of peptides left out is reported.
+- **`fit` output.** `figuresofmerit.csv` lists peptides in the order they first appear in the input, and is written to `figuresofmerit.csv.tmp` first, which replaces an earlier table only when every row is written. `stream_csv_writer` works the same way and quotes fields that need it.
+- **`fit` exit status.** 1 when a worker failed or no peptide has a result; the peptides of a failed worker are written as `nan`. A run where only some fits failed still exits 0, and stderr counts those peptides.
+- **`--chunk_size`** must be at least 1, and **`--n_threads`** at least 1 or `-1`; other values stop at parsing with status 2.
+- Each worker process receives only its own chunk of the data, not the whole table.
 - **Piecewise fits.** `PiecewiseCF.fit` and `PiecewiseWLS.fit` raise `ValueError` for NaN or infinite values, a negative concentration, mismatched lengths, or fewer than three concentration levels; `PiecewiseWLS` accepted two. A linear segment whose observations share one concentration is fitted flat instead of through that one level: `config.KNOT_SEARCH_SINGULAR_THRESHOLD`, an absolute bound, is replaced by the relative `KNOT_SEARCH_SINGULAR_RTOL`. LOD and LOQ of the demo and full datasets in `data/` do not change.
 - **CV of a signal at or below zero.** A calibration level or grid point whose mean signal is zero or negative has no CV, so the LOQ is never placed there; a negative mean gave a negative CV that passed the threshold. This applies to `EmpiricalCV` and to the bootstrap and delta-method LOQs. `OriginalWLS` and `OriginalCV` keep the Pino 2020 scripts' rule. LOQs of the datasets in `data/` do not change.
 - **Delta-method LOQ** raises `ValueError` when `fit()` received weights other than the default `1/sqrt(x)`, which the CV grid needs at every concentration.
@@ -27,9 +31,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Removed
 
 - Codecov badge. Nothing was reaching Codecov; `main` is a protected branch and uploads need a token.
+- `loqculate.io.write_figures_of_merit`, which nothing in the package called. `stream_csv_writer` or `pandas.DataFrame.to_csv` write the same table.
 
 ### Fixed
 
+- **Lost peptides.** A worker that died dropped its peptides from `figuresofmerit.csv`, and the run still exited 0.
+- **Earlier results.** An error before the first row, for example at worker start, cut an earlier `figuresofmerit.csv` down to its header.
+- **Commas in IDs.** A peptide ID with a comma shifted the columns of its row.
+- **Open figures.** A figure whose drawing or save raised stayed open, one per failing peptide.
 - **Duplicated observations.** A file name listed twice in the map duplicated observations in the Skyline and DIA-NN report readers, and a peptide listed twice in the multiplier file duplicated that peptide; both are rejected now.
 - **DIA-NN report** kept runs whose map concentration was blank, as NaN concentrations; they are skipped as in the other formats.
 - **Skyline** turned a map entry without data rows into an observation of a peptide named `nan`, which `fit` then fitted.

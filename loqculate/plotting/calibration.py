@@ -61,61 +61,68 @@ def plot_calibration(
     loq = model.loq(cv_thresh)
 
     fig, axes = plt.subplots(2, 1, figsize=(5, 7))
-    fig.suptitle(peptide_name)
-
-    # ---- Top panel: signal vs concentration ----
-    ax_top = axes[0]
-    ax_top.scatter(x, y, color="steelblue", s=20, label="_nolegend_", zorder=3)
-
-    # Fit line
-    x_line = np.linspace(0, float(np.max(x)), 300)
-    ax_top.plot(x_line, model.predict(x_line), color="green", linewidth=1.4, label="fit")
-
-    # Bootstrap CI band (if the model supports it)
     try:
-        lower, upper = model.prediction_interval(x_line)
-        ax_top.fill_between(x_line, lower, upper, color="gold", alpha=0.3, label="95 % PI")
-    except (NotImplementedError, RuntimeError):
-        pass
+        fig.suptitle(peptide_name)
 
-    if np.isfinite(lod):
-        ax_top.axvline(lod, color="m", linewidth=1.2, label=f"LOD = {lod:.3e}")
-    if np.isfinite(loq):
-        ax_top.axvline(loq, color="c", linewidth=1.2, label=f"LOQ = {loq:.3e}")
+        # ---- Top panel: signal vs concentration ----
+        ax_top = axes[0]
+        ax_top.scatter(x, y, color="steelblue", s=20, label="_nolegend_", zorder=3)
 
-    ax_top.set_ylabel("signal")
-    ax_top.ticklabel_format(style="sci", axis="both", scilimits=(0, 0))
-    ax_top.legend(fontsize=8, loc="upper left")
+        # Fit line
+        x_line = np.linspace(0, float(np.max(x)), 300)
+        ax_top.plot(x_line, model.predict(x_line), color="green", linewidth=1.4, label="fit")
 
-    # ---- Bottom panel: CV profile ----
-    ax_bot = axes[1]
+        # Bootstrap CI band (if the model supports it)
+        try:
+            lower, upper = model.prediction_interval(x_line)
+            ax_top.fill_between(x_line, lower, upper, color="gold", alpha=0.3, label="95 % PI")
+        except (NotImplementedError, RuntimeError):
+            pass
 
-    # If the model cached a bootstrap summary, use it
-    if hasattr(model, "_x_grid") and model._x_grid is not None and model._boot_summary is not None:
-        xg = model._x_grid
-        cv_arr = model._boot_summary["cv"]
-        ax_bot.plot(xg, cv_arr, color="black", linewidth=1.2, label="bootstrap CV")
+        if np.isfinite(lod):
+            ax_top.axvline(lod, color="m", linewidth=1.2, label=f"LOD = {lod:.3e}")
+        if np.isfinite(loq):
+            ax_top.axvline(loq, color="c", linewidth=1.2, label=f"LOQ = {loq:.3e}")
 
-    ax_bot.axhline(
-        cv_thresh, color="red", linestyle="--", linewidth=1.0, label=f"{cv_thresh:.0%} CV"
-    )
-    if np.isfinite(lod):
-        ax_bot.axvline(lod, color="m", linewidth=1.2)
-    if np.isfinite(loq):
-        ax_bot.axvline(loq, color="c", linewidth=1.2)
+        ax_top.set_ylabel("signal")
+        ax_top.ticklabel_format(style="sci", axis="both", scilimits=(0, 0))
+        ax_top.legend(fontsize=8, loc="upper left")
 
-    ax_bot.set_xlabel("concentration")
-    ax_bot.set_ylabel("CV")
-    ax_bot.ticklabel_format(style="sci", axis="x", scilimits=(0, 0))
-    ax_bot.set_ylim(bottom=0)
+        # ---- Bottom panel: CV profile ----
+        ax_bot = axes[1]
 
-    plt.tight_layout()
+        # If the model cached a bootstrap summary, use it
+        if (
+            hasattr(model, "_x_grid")
+            and model._x_grid is not None
+            and model._boot_summary is not None
+        ):
+            xg = model._x_grid
+            cv_arr = model._boot_summary["cv"]
+            ax_bot.plot(xg, cv_arr, color="black", linewidth=1.2, label="bootstrap CV")
 
-    if output_path is not None:
-        fig.savefig(figure_path(output_path, peptide_name), bbox_inches="tight")
+        ax_bot.axhline(
+            cv_thresh, color="red", linestyle="--", linewidth=1.0, label=f"{cv_thresh:.0%} CV"
+        )
+        if np.isfinite(lod):
+            ax_bot.axvline(lod, color="m", linewidth=1.2)
+        if np.isfinite(loq):
+            ax_bot.axvline(loq, color="c", linewidth=1.2)
+
+        ax_bot.set_xlabel("concentration")
+        ax_bot.set_ylabel("CV")
+        ax_bot.ticklabel_format(style="sci", axis="x", scilimits=(0, 0))
+        ax_bot.set_ylim(bottom=0)
+
+        plt.tight_layout()
+
+        if output_path is not None:
+            fig.savefig(figure_path(output_path, peptide_name), bbox_inches="tight")
+    except BaseException:
+        plt.close(fig)
+        raise
 
     if show:
         return fig
-
     plt.close(fig)
     return None

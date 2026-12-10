@@ -84,7 +84,6 @@ def test_run_fit_forwards_fast_to_worker(tmp_path, monkeypatch) -> None:
             return _FakeFuture()
 
     monkeypatch.setattr(cli, "ProcessPoolExecutor", _FakePool)
-    monkeypatch.setattr(cli, "as_completed", lambda futures: list(futures))
 
     args = SimpleNamespace(
         fast=True,

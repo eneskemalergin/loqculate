@@ -45,4 +45,8 @@ Header substrings, not extensions. Skyline needs `Total Area Fragment`, `Peptide
 
 ## `ERROR processing ...` on one peptide
 
-Logged to stderr. The row is written with `nan` for each value that was not computed, so it cannot be mistaken for an undetermined (infinite) LOD or LOQ. The run continues.
+Logged to stderr. The row is written with `nan` for each value that was not computed, so it cannot be mistaken for an undetermined (infinite) LOD or LOQ. The run continues and exits 0 as long as one peptide has a result.
+
+## `ERROR: a worker failed on ...` and exit status 1
+
+A worker process died, for example when the machine ran out of memory, and its peptides are written as `nan`. `figuresofmerit.csv` still has every peptide. Rerun with a lower `--n_threads`. Exit statuses: [CLI reference](CLI-Reference).
