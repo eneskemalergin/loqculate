@@ -802,3 +802,28 @@ class TestVectorizedBootstrap:
                 for p, dc, dm in failures
             )
         )
+
+
+class TestBootstrapPathsAgreeOnSparseResamples:
+    """The loop and vectorized bootstraps follow one rule on resamples that lose levels."""
+
+    @pytest.mark.parametrize(
+        ("x", "y"),
+        [
+            ([1, 2, 3, 4, 5, 6, 8, 10], [1, 1.2, 0.9, 5, 6, 7.5, 9, 12]),
+            ([1, 2, 3, 4], [1, 1, 5, 6]),
+        ],
+        ids=["one-point-linear-segment", "constant-area-resample"],
+    )
+    def test_loop_and_vectorized_predictions_agree(self, x, y):
+        """Same replicates are NaN, and finite replicates agree to rounding."""
+        x = np.asarray(x, dtype=float)
+        y = np.asarray(y, dtype=float)
+        W = inverse_sqrt_weights(x) ** 2
+        x_grid = np.linspace(1.0, float(x.max()), 6)
+
+        loop, _ = _bootstrap_loop_cf(x, y, W, x_grid, 100, 42)
+        vec, _ = _bootstrap_vectorized_cf(x, y, W, x_grid, 100, 42)
+
+        np.testing.assert_array_equal(np.isnan(loop), np.isnan(vec))
+        np.testing.assert_allclose(loop, vec, rtol=1e-9, atol=1e-9, equal_nan=True)

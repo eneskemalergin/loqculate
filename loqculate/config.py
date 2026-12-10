@@ -20,5 +20,7 @@ DEFAULT_KINK_GUARD_FACTOR = 2  # kink band width in units of min calibration spa
 DEFAULT_CHUNK_SIZE = 100  # peptides per multiprocessing batch
 DEFAULT_MODEL = "piecewise_cf"  # default model for the fit sub-command
 
-KNOT_SEARCH_SINGULAR_THRESHOLD = 1e-30  # min |det(G)| before falling back to weighted mean
+# Relative tolerance on det(G) of a WLS line fit, against sum(W*x^2) * sum(W): at or below it the
+# segment has one concentration, and the line falls back to a flat weighted mean.
+KNOT_SEARCH_SINGULAR_RTOL = 1e-12
 VECTORIZED_BOOTSTRAP_MEMORY_LIMIT_MB = 100  # max bootstrap matrix size before falling back to loop

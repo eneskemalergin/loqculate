@@ -213,3 +213,71 @@ class TestEmpiricalCV:
         areas = np.array([495.0, 505.0, 4950.0, 5050.0, 49500.0, 50500.0])
         with pytest.warns(UserWarning, match="replicate"):
             EmpiricalCV(min_replicates=3).fit(concs, areas)
+
+
+class TestFitInputChecks:
+    """Both piecewise models reject a curve they cannot fit, with a message naming the problem."""
+
+    X = np.array([0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+    Y = np.array([10.0, 12.0, 100.0, 200.0, 300.0, 400.0, 500.0])
+
+    @pytest.mark.parametrize("model_cls", [PiecewiseCF, PiecewiseWLS])
+    @pytest.mark.parametrize(
+        ("change", "match"),
+        [
+            (lambda x, y: (x, np.where(np.arange(y.size) == 3, np.nan, y)), "finite"),
+            (lambda x, y: (np.where(np.arange(x.size) == 3, np.nan, x), y), "finite"),
+            (lambda x, y: (np.where(np.arange(x.size) == 0, -1.0, x), y), ">= 0"),
+            (lambda x, y: (np.where(x > 1.0, 1.0, x), y), "3 unique x"),
+            (lambda x, y: (x, y[:-1]), "one area per concentration"),
+        ],
+        ids=["nan-area", "nan-concentration", "negative-concentration", "two-levels", "length"],
+    )
+    def test_bad_curve_raises_value_error(self, model_cls, change, match):
+        """NaN, a negative concentration, two levels, or mismatched lengths raise ValueError."""
+        x, y = change(self.X.copy(), self.Y.copy())
+
+        with pytest.raises(ValueError, match=match):
+            model_cls(n_boot_reps=0).fit(x, y)
+
+
+class TestPiecewiseWLSBootstrap:
+    def test_one_level_resample_gives_nan_replicate_not_a_crash(self):
+        """A resample with one concentration level and differing areas becomes a NaN replicate."""
+        from loqculate.models.piecewise_wls import _bootstrap_lean_piecewise
+
+        x = np.array([1.0, 1.0, 2.0, 4.0])
+        y = np.array([10.0, 12.0, 40.0, 100.0])
+
+        predictions, _ = _bootstrap_lean_piecewise(
+            x, y, sigma_all=np.ones(4), x_grid=np.array([1.0, 2.0, 4.0]), n_reps=100, seed=42
+        )
+
+        # Resamples with one level and two distinct areas reach the initial guess
+        # (constant-area resamples are redrawn before it).
+        one_level = 0
+        for cs in np.random.SeedSequence(42).spawn(100):
+            idx = np.random.default_rng(cs).choice(4, size=4, replace=True)
+            one_level += np.unique(x[idx]).size == 1 and np.unique(y[idx]).size > 1
+        assert one_level > 0, "pre-condition: some resamples hold one level"
+        assert np.isnan(predictions).all(axis=1).sum() == one_level
+
+    def test_prediction_interval_brackets_the_fitted_curve(self, ideal_single_peptide):
+        """The bootstrap band of the curve contains the fitted curve at most of its own levels."""
+        x, y = ideal_single_peptide
+        model = PiecewiseWLS(n_boot_reps=20, seed=1).fit(x, y)
+        levels = np.unique(x)[1:]
+
+        lower, upper = model.prediction_interval(levels, alpha=0.05)
+        fitted = model.predict(levels)
+
+        assert np.all(lower <= upper)
+        assert np.mean((lower <= fitted) & (fitted <= upper)) >= 0.8
+
+    def test_prediction_interval_needs_replicates(self, ideal_single_peptide):
+        """With n_boot_reps=0 there is no band to compute."""
+        x, y = ideal_single_peptide
+        model = PiecewiseWLS(n_boot_reps=0).fit(x, y)
+
+        with pytest.raises(ValueError, match="n_boot_reps"):
+            model.prediction_interval(np.array([1.0, 2.0]))

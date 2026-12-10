@@ -38,11 +38,12 @@ def vectorized_cv_stats(
     sums = np.bincount(inverse, weights=y, minlength=n_groups)
     means = sums / counts
 
-    # Bessel-corrected variance: (Σxi²/n - mean²) * n/(n-1)
-    sum_sq = np.bincount(inverse, weights=y * y, minlength=n_groups)
+    # Bessel-corrected variance from values centred on their group mean, so a
+    # mean far larger than the spread does not cancel the variance away.
+    centred = y - means[inverse]
+    sum_sq = np.bincount(inverse, weights=centred * centred, minlength=n_groups)
     with np.errstate(invalid="ignore", divide="ignore"):
-        var = (sum_sq / counts - means**2) * counts / (counts - 1.0)
-    var = np.maximum(var, 0.0)
+        var = sum_sq / (counts - 1.0)
     stds = np.sqrt(var)
 
     with np.errstate(invalid="ignore", divide="ignore"):

@@ -1,8 +1,12 @@
 """Discrete knot search for the piecewise WLS model.
 
 Searches over all interior unique x values as candidate partition boundaries
-and selects the one that minimises the total weighted RSS under constrained
-parameters.
+and selects the one with the lowest total weighted RSS. At each candidate the
+two segments are fitted separately, then two constraints are applied in turn:
+a negative slope is set to 0 (the line becomes the linear segment's weighted
+mean), and a plateau below the line's intercept is raised to it. This is not
+the jointly constrained least-squares minimum; a flat fit over both segments
+can have a lower RSS when the slope is clamped.
 """
 
 from __future__ import annotations
@@ -11,8 +15,8 @@ from typing import NamedTuple
 
 import numpy as np
 
-from loqculate.config import KNOT_SEARCH_SINGULAR_THRESHOLD
 from loqculate.utils.normal_equations import (
+    gram_is_singular,
     solve_2x2_wls_batch,
 )
 
@@ -62,7 +66,7 @@ def _fit_and_constrain(
     sum_WXYL = float(np.sum(W * x * y * L))
 
     det = sum_WXXL * sum_WL - sum_WXL * sum_WXL
-    if abs(det) < KNOT_SEARCH_SINGULAR_THRESHOLD:
+    if gram_is_singular(det, sum_WXXL, sum_WL):
         intercept = sum_WYL / sum_WL if sum_WL > 0 else float(np.mean(y[L > 0]))
         slope, rss_lin = 0.0, float(np.sum(W * L * (y - intercept) ** 2))
     else:

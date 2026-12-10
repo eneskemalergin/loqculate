@@ -16,6 +16,7 @@ from loqculate.config import (
 from loqculate.models.base import CalibrationModel
 from loqculate.utils.bootstrap import bootstrap_predictions
 from loqculate.utils.threshold import find_loq_threshold
+from loqculate.utils.validation import check_curve
 from loqculate.utils.weights import inverse_sqrt_weights
 
 # ---------------------------------------------------------------------------
@@ -41,8 +42,16 @@ def _piecewise(x: np.ndarray, a: float, b: float, c_minus_b: float) -> np.ndarra
 
 
 def _initialize_params_legacy(x: np.ndarray, y: np.ndarray):
-    """2019 Pino model: slope from two highest points, intercept at lowest."""
+    """2019 Pino model: slope from two highest points, intercept at lowest.
+
+    Raises
+    ------
+    ValueError
+        If ``x`` has fewer than two concentration levels.
+    """
     conc_list = sorted(set(x))
+    if len(conc_list) < 2:
+        raise ValueError("The initial guess needs at least two concentration levels.")
     top = conc_list[-1]
     second_top = conc_list[-2]
     bottom = conc_list[0]
@@ -180,8 +189,7 @@ class PiecewiseWLS(CalibrationModel):
         x = np.asarray(x, dtype=float)
         y = np.asarray(y, dtype=float)
 
-        if len(x) < 3:
-            raise ValueError(f"PiecewiseWLS.fit() requires at least 3 data points, got {len(x)}.")
+        check_curve(x, y, "PiecewiseWLS")
 
         self.x_ = x
         self.y_ = y
@@ -364,8 +372,21 @@ class PiecewiseWLS(CalibrationModel):
     def prediction_interval(
         self, x_new: np.ndarray, alpha: float = 0.05
     ) -> Tuple[np.ndarray, np.ndarray]:
-        """Bootstrap (1-alpha) prediction interval at *x_new* concentrations."""
+        """Bootstrap percentile band of the fitted curve at *x_new*.
+
+        Each of ``n_boot_reps`` resamples is refitted, and the band holds the
+        ``alpha / 2`` and ``1 - alpha / 2`` percentiles of the refitted curves.
+        It covers the uncertainty of the fitted curve, not the scatter of a new
+        observation around it, so it is narrower than a prediction interval.
+
+        Raises
+        ------
+        ValueError
+            If the model was built with ``n_boot_reps < 1``.
+        """
         self._check_is_fitted()
+        if self.n_boot_reps < 1:
+            raise ValueError("prediction_interval() needs n_boot_reps >= 1.")
         x_new = np.asarray(x_new, dtype=float)
         preds, _ = bootstrap_predictions(
             self.x_,
@@ -413,19 +434,12 @@ class PiecewiseWLS(CalibrationModel):
 
         x_grid = np.linspace(lod_val, float(np.max(self.x_)), num=self.grid_points)
 
-        # p0_warm passed for API completeness; cold-start is used per replicate.
-        a = self.params_["slope"]
-        b = self.params_["intercept_linear"]
-        cmb = self.params_["intercept_noise"] - b
-        p0_warm = np.array([a, b, max(cmb, 1e-5)])
-
         # Pre-compute sigma once; bootstrap reps reuse sigma[idx].
         sigma_all = 1.0 / np.clip(self.weights_, 1e-12, None)
 
         _, summary = _bootstrap_lean_piecewise(
             self.x_,
             self.y_,
-            p0_warm=p0_warm,
             sigma_all=sigma_all,
             x_grid=x_grid,
             n_reps=self.n_boot_reps,
@@ -443,7 +457,6 @@ class PiecewiseWLS(CalibrationModel):
 def _bootstrap_lean_piecewise(
     x: np.ndarray,
     y: np.ndarray,
-    p0_warm: np.ndarray,
     sigma_all: np.ndarray,
     x_grid: np.ndarray,
     n_reps: int,
@@ -455,17 +468,15 @@ def _bootstrap_lean_piecewise(
     this avoids per-replicate :class:`PiecewiseWLS` object construction by
     calling ``curve_fit`` directly.  Each replicate still runs
     :func:`_initialize_params_legacy` on its own resampled data (cold start),
-    so the bootstrap correctly samples the full parameter variability — using
-    ``p0_warm`` here would bias estimates toward the primary fit.
+    so the bootstrap samples the full parameter variability; starting from the
+    primary fit would bias the replicates toward it. A resample with fewer than
+    two concentration levels has no initial guess and gives a NaN replicate.
 
     Pre-indexed ``sigma_all[idx]`` eliminates one ``inverse_sqrt_weights``
     call per replicate (trivial individually, eliminates repeated allocation).
 
     Parameters
     ----------
-    p0_warm : array [a, b, cmb]
-        Reserved for future use (kept in signature for API stability).
-        Currently unused — each replicate cold-starts from its own data.
     sigma_all : array, length n
         ``1 / weights`` for all original observations; indexed per replicate.
     x_grid : array
@@ -522,6 +533,10 @@ def _bootstrap_lean_piecewise(
             # the bootstrap correctly samples the full parameter distribution.
             try:
                 a0, b0, c0 = _initialize_params_legacy(xb, yb)
+            except ValueError:
+                predictions[i] = np.nan
+                continue
+            try:
                 cmb0 = c0 - b0
                 if a0 <= 0:
                     a0 = 1e-6

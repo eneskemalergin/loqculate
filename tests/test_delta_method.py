@@ -370,3 +370,16 @@ def test_cv_profile_matches_scalar_prediction_variance() -> None:
             continue
         expected = np.sqrt(prediction_variance(float(x0), mse, cov)) / y0
         np.testing.assert_allclose(cv[i], expected, rtol=1e-12, atol=0.0)
+
+
+def test_delta_loq_refuses_weights_other_than_the_default() -> None:
+    """Custom fit weights cannot be evaluated on the grid, so the delta LOQ refuses them."""
+    cf = _fit_piecewise_curve(noise_sd=0.5, seed=2)
+    x, y = cf.x_, cf.y_
+
+    custom = PiecewiseCF(n_boot_reps=0).fit(x, y, weights=2.0 * inverse_sqrt_weights(x))
+    explicit_default = PiecewiseCF(n_boot_reps=0).fit(x, y, weights=inverse_sqrt_weights(x))
+
+    with pytest.raises(ValueError, match="default 1/sqrt"):
+        custom.loq_delta()
+    assert explicit_default.loq_delta() == PiecewiseCF(n_boot_reps=0).fit(x, y).loq_delta()

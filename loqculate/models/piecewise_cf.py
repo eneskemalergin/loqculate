@@ -20,13 +20,14 @@ from loqculate.config import (
     DEFAULT_MIN_LINEAR_POINTS,
     DEFAULT_MIN_NOISE_POINTS,
     DEFAULT_STD_MULT,
-    KNOT_SEARCH_SINGULAR_THRESHOLD,
     VECTORIZED_BOOTSTRAP_MEMORY_LIMIT_MB,
 )
 from loqculate.models.base import CalibrationModel
 from loqculate.models.delta_method import delta_loq, linear_segment_mse
 from loqculate.utils.knot_search import _fit_and_constrain, find_knot
+from loqculate.utils.normal_equations import gram_is_singular
 from loqculate.utils.threshold import find_loq_threshold
+from loqculate.utils.validation import check_curve
 from loqculate.utils.weights import inverse_sqrt_weights
 
 
@@ -36,7 +37,8 @@ class PiecewiseCF(CalibrationModel):
     Default model as of v0.3.0.  Implements ``y = max(c, a*x + b)`` with
     precision weights ``W_i = 1/x_i``.  The partition boundary (knot) is
     selected by exhaustive search over all interior unique x values, picking
-    the one that minimises total weighted RSS under the constraint set.  There
+    the one with the lowest total weighted RSS after the constraints are
+    applied in turn (see :mod:`loqculate.utils.knot_search`).  There
     is no optimizer, no initial-guess sensitivity, and no convergence tolerance.
 
     Parameters
@@ -124,17 +126,20 @@ class PiecewiseCF(CalibrationModel):
         x = np.asarray(x, dtype=float)
         y = np.asarray(y, dtype=float)
 
-        if len(x) < 3:
-            raise ValueError(f"PiecewiseCF.fit() requires at least 3 data points, got {len(x)}.")
+        check_curve(x, y, "PiecewiseCF")
 
         self.x_ = x
         self.y_ = y
 
+        default_w = inverse_sqrt_weights(x)
         if weights is None:
-            w = inverse_sqrt_weights(x)
+            w = default_w
         else:
             w = np.asarray(weights, dtype=float)
         self.weights_ = w
+        # The delta-method LOQ evaluates weights at new concentrations, which it
+        # can do only for the default 1/sqrt(x) scheme.
+        self.default_weights_ = bool(np.array_equal(w, default_w))
         W = w**2
 
         kr = find_knot(x, y, W)
@@ -379,13 +384,14 @@ def _gram_inverse(x_lin: np.ndarray, W_lin: np.ndarray) -> np.ndarray | None:
     """Return the 2x2 inverse of the WLS Gram matrix for the linear segment.
 
     G = [[sum(W*x^2), sum(W*x)], [sum(W*x), sum(W)]]
-    Returns None when det(G) < KNOT_SEARCH_SINGULAR_THRESHOLD (degenerate).
+    Returns None when the matrix is singular (:func:`gram_is_singular`), which is when
+    every x in the segment is the same.
     """
     sum_W = float(np.sum(W_lin))
     sum_Wx = float(np.sum(W_lin * x_lin))
     sum_Wxx = float(np.sum(W_lin * x_lin * x_lin))
     det = sum_Wxx * sum_W - sum_Wx * sum_Wx
-    if abs(det) < KNOT_SEARCH_SINGULAR_THRESHOLD:
+    if gram_is_singular(det, sum_Wxx, sum_W):
         return None
     inv = np.array([[sum_W, -sum_Wx], [-sum_Wx, sum_Wxx]]) / det
     return inv
@@ -417,10 +423,12 @@ def _bootstrap_vectorized_cf(
     an interior point of that resample (not the per-rep min or max), exactly
     mirroring ``find_knot(xb)``'s ``unique(xb)[1:-1]`` candidate set.
 
-    The only numerical difference from the loop path is sub-ULP accumulation
-    noise from numpy's pairwise ``axis=1`` reductions vs the loop's sequential
-    1-D sums (observed: max ~2e-7 absolute, <1e-14 relative on the 27-peptide
-    reference dataset). No knot-selection disagreements occur.
+    Both paths use the same resamples, the same candidate sets, the same
+    singular-matrix rule (:func:`~loqculate.utils.normal_equations.gram_is_singular`),
+    and neither redraws a resample: a resample with fewer than three
+    concentration levels gives a NaN replicate in both. The remaining
+    difference is rounding from numpy's pairwise ``axis=1`` reductions against
+    the loop's 1-D sums.
 
     **Memory guard**
 
@@ -552,7 +560,7 @@ def _bootstrap_vectorized_cf(
         sum_W_l = np.sum(W_mat * L, axis=1)
 
         det = sum_WXX * sum_W_l - sum_WX**2
-        valid = np.abs(det) > KNOT_SEARCH_SINGULAR_THRESHOLD
+        valid = ~gram_is_singular(det, sum_WXX, sum_W_l)
         safe_det = np.where(valid, det, 1.0)
         a_arr = np.where(valid, (sum_WYX * sum_W_l - sum_WY * sum_WX) / safe_det, 0.0)
         # Singular fallback: weighted mean of linear observations (like _fit_and_constrain).
@@ -704,22 +712,14 @@ def _bootstrap_loop_cf(
         yb = y[idx]
         Wb = W[idx]
 
-        # Retry if all resampled y are identical (rare but possible).
-        retries = 0
-        while np.unique(yb).size <= 1:
-            idx = rng.choice(n, size=n, replace=True)
-            xb, yb, Wb = x[idx], y[idx], W[idx]
-            retries += 1
-            if retries > 100:
-                predictions[i] = np.nan
-                break
-        else:
-            try:
-                kr = find_knot(xb, yb, Wb)
-                a, b, c = kr.slope, kr.intercept, kr.noise_intercept
-                predictions[i] = np.maximum(c, a * x_grid + b)
-            except (ValueError, Exception):
-                predictions[i] = np.nan
+        # A resample with fewer than three concentration levels cannot place a
+        # knot; it becomes a NaN replicate, as in the vectorized path.
+        try:
+            kr = find_knot(xb, yb, Wb)
+        except ValueError:
+            predictions[i] = np.nan
+            continue
+        predictions[i] = np.maximum(kr.noise_intercept, kr.slope * x_grid + kr.intercept)
 
     with np.errstate(invalid="ignore"):
         mean_pred = np.nanmean(predictions, axis=0)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from loqculate.config import KNOT_SEARCH_SINGULAR_THRESHOLD
+from loqculate.config import KNOT_SEARCH_SINGULAR_RTOL
 
 # ---------------------------------------------------------------------------
 # Noise-segment fit: weighted mean
@@ -50,6 +50,18 @@ def weighted_mean(
 # ---------------------------------------------------------------------------
 
 
+def gram_is_singular(det, sum_Wxx, sum_W):
+    """Return whether the 2x2 Gram matrix of a weighted line fit is singular.
+
+    ``det = sum(W*x^2) * sum(W) - sum(W*x)^2`` is zero in exact arithmetic when
+    every x in the segment is the same; rounding leaves a value near ``1e-16``
+    of ``sum(W*x^2) * sum(W)``. The test is relative to that scale
+    (``KNOT_SEARCH_SINGULAR_RTOL``), so it does not depend on the magnitude of
+    x and W or on the order of summation. Works on scalars and on arrays.
+    """
+    return np.abs(det) <= KNOT_SEARCH_SINGULAR_RTOL * sum_Wxx * sum_W
+
+
 def solve_2x2_wls(
     x: np.ndarray,
     y: np.ndarray,
@@ -76,8 +88,8 @@ def solve_2x2_wls(
     Notes
     -----
     Falls back to a horizontal line (slope=0, intercept=weighted mean) when
-    |det(G)| < KNOT_SEARCH_SINGULAR_THRESHOLD. This happens when all x values
-    in the segment are identical.
+    :func:`gram_is_singular` holds, which is when all x values in the segment
+    are identical.
 
     W must be the precision weight array (w_i^2), not the observation weight w_i.
     """
@@ -89,7 +101,7 @@ def solve_2x2_wls(
 
     det = sum_Wxx * sum_W - sum_Wx * sum_Wx
 
-    if abs(det) < KNOT_SEARCH_SINGULAR_THRESHOLD:
+    if gram_is_singular(det, sum_Wxx, sum_W):
         mean, rss = weighted_mean(y, W)
         return 0.0, mean, rss
 
@@ -129,7 +141,7 @@ def solve_2x2_wls_batch(
 
     Notes
     -----
-    When |det(G)| < KNOT_SEARCH_SINGULAR_THRESHOLD every row falls back to
+    When :func:`gram_is_singular` holds every row falls back to
     slope=0 and intercept=weighted mean of that row. Because x and W are fixed
     across rows, det is a scalar: either all rows are singular or none are.
     """
@@ -143,7 +155,7 @@ def solve_2x2_wls_batch(
     sum_Wy = Y_matrix @ W  # shape (n_reps,)
     sum_Wxy = Y_matrix @ (W * x)  # shape (n_reps,)
 
-    if abs(det) < KNOT_SEARCH_SINGULAR_THRESHOLD:
+    if gram_is_singular(det, sum_Wxx, sum_W):
         if sum_W == 0.0:
             means = np.mean(Y_matrix, axis=1)
         else:

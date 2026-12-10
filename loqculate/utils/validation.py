@@ -1,3 +1,7 @@
+"""Input checks shared by the readers and the calibration models."""
+
+from __future__ import annotations
+
 import sys
 from typing import Optional
 
@@ -5,12 +9,43 @@ import numpy as np
 import pandas as pd
 
 
-def require_numpy_arrays(*arrays, names=None):
-    """Raise TypeError if any argument is not a numpy ndarray."""
-    for i, arr in enumerate(arrays):
-        label = names[i] if names else f"arg[{i}]"
-        if not isinstance(arr, np.ndarray):
-            raise TypeError(f"{label} must be a numpy ndarray, got {type(arr).__name__}")
+def check_curve(x: np.ndarray, y: np.ndarray, model: str) -> None:
+    """Raise ``ValueError`` unless ``x`` and ``y`` describe a curve a model can fit.
+
+    A usable curve has as many areas as concentrations, finite values, no
+    negative concentration, and at least three distinct concentrations: the
+    fewest a noise plateau joined to a line can be fitted to.
+
+    Parameters
+    ----------
+    x:
+        Concentrations.
+    y:
+        Areas, one per concentration. Negative areas are allowed.
+    model:
+        Class name used in the error message.
+
+    Raises
+    ------
+    ValueError
+        If any of the conditions above fails.
+    """
+    if x.shape != y.shape:
+        raise ValueError(
+            f"{model}.fit() needs one area per concentration, got {x.size} and {y.size}."
+        )
+    if x.size < 3:
+        raise ValueError(f"{model}.fit() requires at least 3 data points, got {x.size}.")
+    if not (np.all(np.isfinite(x)) and np.all(np.isfinite(y))):
+        raise ValueError(f"{model}.fit() needs finite concentrations and areas (no NaN or inf).")
+    if np.any(x < 0):
+        raise ValueError(f"{model}.fit() needs concentrations >= 0, got {float(np.min(x))}.")
+    n_levels = int(np.unique(x).size)
+    if n_levels < 3:
+        raise ValueError(
+            f"{model}.fit() requires at least 3 unique x values (concentration levels), "
+            f"got {n_levels}."
+        )
 
 
 def validate_concentration_map(conc_map_path: str) -> Optional[pd.DataFrame]:
@@ -43,16 +78,3 @@ def validate_concentration_map(conc_map_path: str) -> Optional[pd.DataFrame]:
             sys.stderr.write(f"  {fname}\n")
 
     return df
-
-
-def check_enough_points(
-    x: np.ndarray,
-    intersection: float,
-    min_noise_points: int,
-    min_linear_points: int,
-) -> bool:
-    """Return True when there are enough unique concentration levels on each
-    side of *intersection* to trust the LOD estimate."""
-    below = np.unique(x[x < intersection])
-    above = np.unique(x[x >= intersection])
-    return len(below) >= min_noise_points and len(above) >= min_linear_points

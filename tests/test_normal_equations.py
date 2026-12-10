@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from loqculate.utils.normal_equations import (
+    gram_is_singular,
     solve_2x2_wls,
     solve_2x2_wls_batch,
     weighted_mean,
@@ -170,3 +171,33 @@ class TestSolve2x2WlsBatch:
         assert np.all(slopes == 0.0)
         for i in range(n_reps):
             assert intercepts[i] == pytest.approx(float(np.mean(Y_matrix[i])))
+
+
+class TestGramIsSingular:
+    def test_one_level_rounding_residual_is_singular(self):
+        """Repeated x gives a determinant that is a rounding residual; it counts as singular."""
+        x = np.full(3, 10.6)
+        W = 1.0 / x
+        sum_W, sum_Wx, sum_Wxx = np.sum(W), np.sum(W * x), np.sum(W * x * x)
+        det = sum_Wxx * sum_W - sum_Wx * sum_Wx
+
+        assert gram_is_singular(det, sum_Wxx, sum_W)
+
+    def test_two_close_levels_are_not_singular(self):
+        """Two levels 1e-4 apart still define a line."""
+        x = np.array([1.0, 1.0, 1.0001, 1.0001])
+        W = np.ones(4)
+        sum_W, sum_Wx, sum_Wxx = np.sum(W), np.sum(W * x), np.sum(W * x * x)
+        det = sum_Wxx * sum_W - sum_Wx * sum_Wx
+
+        assert not gram_is_singular(det, sum_Wxx, sum_W)
+
+    def test_solve_falls_back_to_mean_for_one_level(self):
+        """solve_2x2_wls returns slope 0 and the weighted mean for repeated x."""
+        x = np.full(3, 10.6)
+        y = np.array([5.0, 7.7, 6.2])
+
+        slope, intercept, _ = solve_2x2_wls(x, y, 1.0 / x)
+
+        assert slope == 0.0
+        assert intercept == pytest.approx(np.mean(y))

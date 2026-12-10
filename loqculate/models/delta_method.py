@@ -191,8 +191,24 @@ def delta_loq(
 
 
 def _require_fitted_weights(host: object) -> None:
-    """Raise ``RuntimeError`` if the host is unfitted or ``weights_`` is missing."""
+    """Raise if the host is unfitted, has no ``weights_``, or was fitted with custom weights.
+
+    The CV profile needs the weight at every grid concentration, which only the
+    default ``1/sqrt(x)`` scheme defines.
+
+    Raises
+    ------
+    RuntimeError
+        If the host is unfitted or ``weights_`` is missing.
+    ValueError
+        If ``fit()`` received weights other than the default scheme.
+    """
     if not getattr(host, "is_fitted_", False):
         raise RuntimeError("Host must be fitted before delta-method LOQ.")
     if getattr(host, "weights_", None) is None:
         raise RuntimeError("Host weights_ are missing; refuse to invent weights.")
+    if not getattr(host, "default_weights_", True):
+        raise ValueError(
+            "The delta-method LOQ needs the default 1/sqrt(x) weights; "
+            "it cannot use weights passed to fit()."
+        )

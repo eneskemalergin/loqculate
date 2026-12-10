@@ -29,7 +29,9 @@ This is not exactly $W_i = 1/x_i$. Near $x=0$ the cap binds.
 
 ## Knot search
 
-`fit()` requires at least 3 observations. `find_knot` then requires at least 3 unique $x$ values or it raises `ValueError`.
+`fit()` raises `ValueError` unless the curve has finite concentrations and areas, no negative concentration, one area per concentration, and at least 3 unique $x$ values (concentration levels).
+
+A linear segment whose observations share one concentration has no slope to fit. Its Gram determinant is tested against its own scale (`KNOT_SEARCH_SINGULAR_RTOL`), and such a segment is fitted flat at its weighted mean.
 
 First pass. Candidates are `unique(x)[1:-1]` (interior unique concentrations). At each candidate $k$, observations with $x \le k$ are the noise segment (weighted mean for $c$); $x > k$ are the linear WLS segment for $(a,b)$. Constraints after each candidate:
 
@@ -80,7 +82,7 @@ Linear-segment residuals use $x > \texttt{knot\_x}$. MSE is $\mathrm{WRSS}/(n_L-
 
 $$\mathrm{Var}(\hat y(x_0)) = \frac{\mathrm{MSE}}{W(x_0)} + [x_0,\ 1]\,\mathrm{Cov}(\hat a,\hat b)\,[x_0,\ 1]^\top$$
 
-CV is $\sqrt{\mathrm{Var}} / \hat y$, on a 1000-point grid from LOD to $\max(x)$. Inside a kink band of half-width `2 * min_spacing` around $x^* = (c-b)/a$, CV is set to $\infty$ so the linear-branch formula is not used at the join. Missing weights raise. Missing covariance or undefined MSE yields empty profile and LOQ $\infty$. When $3 \le n_L < 5$, a `UserWarning` is emitted and the value is still computed.
+CV is $\sqrt{\mathrm{Var}} / \hat y$, on a 1000-point grid from LOD to $\max(x)$. Inside a kink band of half-width `2 * min_spacing` around $x^* = (c-b)/a$, CV is set to $\infty$ so the linear-branch formula is not used at the join. Missing weights raise. Weights passed to `fit()` that differ from the default `inverse_sqrt_weights` raise `ValueError`, because the CV grid needs a weight at every grid concentration. Missing covariance or undefined MSE yields empty profile and LOQ $\infty$. When $3 \le n_L < 5$, a `UserWarning` is emitted and the value is still computed.
 
 Same `find_loq_threshold` rule as bootstrap (`<=`, window from `sliding_window`).
 

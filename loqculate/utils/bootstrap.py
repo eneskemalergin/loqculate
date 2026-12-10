@@ -81,8 +81,12 @@ def bootstrap_predictions(
                 predictions[i] = np.nan
                 break
         else:
-            model = model_class(**model_kwargs)
-            model.fit(x[idx], y[idx])
+            # A resample the model rejects (fewer than three levels) is a NaN replicate.
+            try:
+                model = model_class(**model_kwargs).fit(x[idx], y[idx])
+            except ValueError:
+                predictions[i] = np.nan
+                continue
             predictions[i] = model.predict(x_grid)
 
     with np.errstate(invalid="ignore"):

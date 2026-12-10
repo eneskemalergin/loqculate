@@ -15,6 +15,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A `vX.Y.Z` tag runs the same CI workflow before it creates a GitHub Release. Lint or test failure stops the release.
 - Linux 3.12 CI still prints a coverage report. It does not upload to Codecov.
 - Dependabot is one monthly PR into `dev`, grouping `uv` and GitHub Actions. Not one PR per package.
+- **Piecewise fits.** `PiecewiseCF.fit` and `PiecewiseWLS.fit` raise `ValueError` for NaN or infinite values, a negative concentration, mismatched lengths, or fewer than three concentration levels; `PiecewiseWLS` accepted two. A linear segment whose observations share one concentration is fitted flat instead of through that one level: `config.KNOT_SEARCH_SINGULAR_THRESHOLD`, an absolute bound, is replaced by the relative `KNOT_SEARCH_SINGULAR_RTOL`. LOD and LOQ of the demo and full datasets in `data/` do not change.
+- **Delta-method LOQ** raises `ValueError` when `fit()` received weights other than the default `1/sqrt(x)`, which the CV grid needs at every concentration.
+- **`PiecewiseWLS.prediction_interval`** is documented as a bootstrap band of the fitted curve, and raises `ValueError` when `n_boot_reps` is 0.
 - **Failed fits.** `loqculate fit` writes `nan` in `figuresofmerit.csv` for each LOD or LOQ it could not compute because the fit or the computation raised an error (the message is on stderr). `inf` now means undetermined only; earlier versions wrote `inf` in both cases.
 
 ### Removed
@@ -23,6 +26,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **PiecewiseWLS bootstrap.** A resample with one concentration level raised `IndexError` from the initial guess; it is now left out of the bootstrap as a NaN replicate.
+- **Per-level CV** is computed from values centred on their level's mean, so a mean far larger than the spread no longer cancels the variance.
+- **Loop bootstrap.** The `PiecewiseCF` loop bootstrap, used when the vectorized one would pass its memory limit, no longer redraws resamples whose areas are all equal, so both give the same replicates.
 - **Plot files.** Figure names come from peptide IDs, and an ID with `/`, `\`, or `..` could save its figure outside `--output_path`. IDs with characters that Windows does not allow in file names, such as the `:` in UniMod notation, did not produce a normal file there. Each of `< > : " / \ | ? *` and every control character in an ID now becomes `_` in the file name, so every figure lands in the output directory.
 
 ---

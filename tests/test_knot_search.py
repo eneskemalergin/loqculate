@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from loqculate.config import DEFAULT_MIN_LINEAR_POINTS, DEFAULT_MIN_NOISE_POINTS, DEFAULT_STD_MULT
-from loqculate.models import PiecewiseWLS
+from loqculate.models import PiecewiseCF, PiecewiseWLS
 from loqculate.utils.knot_search import KnotResult, find_knot, find_knot_batch
 from loqculate.utils.normal_equations import solve_2x2_wls, weighted_mean
 from loqculate.utils.weights import inverse_sqrt_weights
@@ -453,3 +453,30 @@ class TestFitAndConstrainEmptySegments:
         assert slope == 0.0  # degenerate: no linear segment
         assert np.isfinite(c)
         assert rss >= 0.0
+
+
+class TestSingleLevelLinearSegment:
+    """A linear segment whose observations share one concentration is fitted flat."""
+
+    # Two low levels and one top level with three replicates: at knot x = 2 the
+    # linear segment holds only x = 10.6, where the Gram determinant is a
+    # rounding residual rather than zero.
+    X = np.array([1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 10.6, 10.6, 10.6])
+    Y = np.array([1.9091, 1.5832, 2.1790, 2.9412, 5.2088, 5.4693, 5.0301, 7.7366, 6.2172])
+
+    def test_fit_and_constrain_gives_zero_slope_through_one_level(self):
+        """The segment's line is its weighted mean, not a line through one x."""
+        from loqculate.utils.knot_search import _fit_and_constrain
+
+        W = inverse_sqrt_weights(self.X) ** 2
+
+        slope, intercept, _, _ = _fit_and_constrain(self.X, self.Y, W, 2.0)
+
+        assert slope == 0.0
+        assert intercept == pytest.approx(np.mean(self.Y[6:]))
+
+    def test_piecewise_cf_line_passes_through_the_top_level_mean(self):
+        """The fitted curve at the top level equals the observed mean there."""
+        model = PiecewiseCF(n_boot_reps=0).fit(self.X, self.Y)
+
+        assert model.predict(np.array([10.6]))[0] == pytest.approx(np.mean(self.Y[6:]), rel=1e-9)

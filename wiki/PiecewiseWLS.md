@@ -12,7 +12,11 @@ I keep this class so I can compare TRF against the closed-form search on the sam
 
 `init_method` default is `"legacy"`: slope from the mean signals at the two highest unique concentrations, noise intercept from the lowest, linear intercept from the top point. `"auto"` is a WLS line above the two lowest concentrations. The CLI does not expose `init_method`; a CLI `piecewise_wls` fit is legacy init.
 
-If TRF raises `RuntimeError` or `ValueError`, `fit()` stores the clamped initial guess and does not raise.
+`fit()` raises `ValueError` unless the curve has finite concentrations and areas, no negative concentration, one area per concentration, and at least 3 unique concentrations.
+
+If TRF raises `RuntimeError` or `ValueError`, `fit()` stores the clamped initial guess and does not raise. In the bootstrap, a resample with one concentration level has no initial guess and is left out as a NaN replicate.
+
+`prediction_interval(x_new, alpha)` returns the `alpha / 2` and `1 - alpha / 2` percentiles of the bootstrap-refitted curves at `x_new`. It is a band for the fitted curve, narrower than an interval for a new observation, and it needs `n_boot_reps >= 1`.
 
 If `np.ptp(y) == 0` (constant area, including all zeros), TRF is skipped. Slope is 0 and both intercepts equal that constant. That path exists because a tiny positive TRF slope on a flat curve produced a finite LOD on arm64.
 
