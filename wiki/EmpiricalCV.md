@@ -24,7 +24,7 @@ Positive concentrations only (blanks at $x=0$ are dropped).
 
 ## CLI
 
-`--sliding_window` is not forwarded to this class. A CLI `cv_empirical` run uses constructor `sliding_window=3`. `--cv_thresh` is used, because `loq(cv_thresh)` reads the argument.
+The CLI builds the model with `--sliding_window`, and `loq(cv_thresh)` reads `--cv_thresh`. `--std_mult`, `--bootreps`, `--min_noise_points`, and `--min_linear_points` are unused, and a non-default value prints a warning.
 
 `compute_loqs_bulk` exists on the class for a vectorized many-peptide pass. It gives the same LOQ as one `EmpiricalCV` per peptide: each peptide is searched only over the levels it was measured at. A `sliding_window` below 1 raises `ValueError` there and in the constructor. The CLI `fit` path does not call it; it constructs one `EmpiricalCV` per peptide.
 

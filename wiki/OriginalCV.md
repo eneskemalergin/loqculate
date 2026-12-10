@@ -14,7 +14,7 @@ $$\mathrm{LOQ} = \min\{ C > 0 : \mathrm{CV}(C) \le \tau \}$$
 
 $\tau$ is the constructor `cv_thresh` (default 0.20). Non-strict `<=`, matching the original `<= 0.2` filter. If no level qualifies, $\infty$.
 
-`loq(cv_thresh)` after fit ignores the argument and returns the stored value. CLI `--cv_thresh` is therefore unused for this model. `--sliding_window` and `--bootreps` are unused.
+`loq(cv_thresh)` after fit ignores the argument and returns the stored value, so the CLI builds the model with `--cv_thresh`. The other model flags are unused, and a non-default value prints a warning.
 
 `lod()` is always $\infty`. `supports_lod()` is false.
 

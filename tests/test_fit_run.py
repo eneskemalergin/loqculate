@@ -253,3 +253,150 @@ def test_demo_run_through_main_with_two_worker_processes(tmp_path) -> None:
     assert len(expected) == 27
     assert table["LOD"].notna().all() and table["LOQ"].notna().all()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["figuresofmerit.csv"]
+
+
+NON_DEFAULT_FLAGS = [
+    "--std_mult",
+    "3",
+    "--cv_thresh",
+    "0.3",
+    "--bootreps",
+    "20",
+    "--sliding_window",
+    "2",
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        (
+            "piecewise_cf",
+            {"n_boot_reps": 20, "min_noise_points": 2, "min_linear_points": 1, "sliding_window": 2},
+        ),
+        (
+            "piecewise_wls",
+            {"n_boot_reps": 20, "min_noise_points": 2, "min_linear_points": 1, "sliding_window": 2},
+        ),
+        ("cv_empirical", {"sliding_window": 2}),
+        ("original_wls", {"n_boot": 20, "std_mult": 3.0, "cv_thresh": 0.3}),
+        ("original_cv", {"cv_thresh": 0.3}),
+    ],
+)
+def test_each_model_gets_the_options_it_takes(model, expected) -> None:
+    """The command-line options reach each model's constructor under its own keyword."""
+    from loqculate.models import MODEL_REGISTRY
+
+    args = cli.build_parser().parse_args(["fit", "d.csv", "m.csv", *NON_DEFAULT_FLAGS])
+
+    kwargs = cli._model_kwargs(model, args)
+
+    assert kwargs == expected
+    MODEL_REGISTRY[model](**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("model", "extra"),
+    [
+        ("piecewise_cf", []),
+        ("piecewise_cf", ["--fast"]),
+        ("piecewise_wls", []),
+        ("original_wls", []),
+        ("cv_empirical", []),
+    ],
+)
+def test_figure_marks_the_lod_and_loq_of_its_csv_row(
+    tmp_path, monkeypatch, thread_pool, model, extra
+) -> None:
+    """With non-default options, each figure marks the same LOD and LOQ as the table."""
+    import loqculate.plotting as plotting
+
+    drawn = {}
+
+    def _calibration(m, x, y, pep, *, output_path, std_mult, cv_thresh, loq=None):
+        lod = m.lod(std_mult) if m.supports_lod() else np.inf
+        drawn[pep] = (lod, m.loq(cv_thresh) if loq is None else loq)
+
+    def _cv_profile(m, pep, *, output_path, cv_thresh):
+        drawn[pep] = (np.inf, m.loq(cv_thresh))
+
+    monkeypatch.setattr(plotting, "plot_calibration", _calibration)
+    monkeypatch.setattr(plotting, "plot_cv_profile", _cv_profile)
+    rows = [row for pep in ("PEPA", "PEPB") for row in _curve(pep)]
+    data = _write_input(tmp_path, rows)
+    argv = _argv(data, tmp_path, "--model", model, *NON_DEFAULT_FLAGS, *extra)
+    argv[argv.index("--plot") + 1] = "y"
+    monkeypatch.setattr(sys, "argv", argv)
+
+    cli.main()
+
+    # round_trip: pandas' default parser can land one ulp away from the written value.
+    table = pd.read_csv(tmp_path / "figuresofmerit.csv", float_precision="round_trip")
+    table = table.set_index("peptide")
+    assert sorted(drawn) == ["PEPA", "PEPB"]
+    for pep, (lod, loq) in drawn.items():
+        np.testing.assert_equal([lod, loq], [table.loc[pep, "LOD"], table.loc[pep, "LOQ"]])
+    assert np.isfinite(table["LOQ"]).any()
+
+
+def test_option_a_model_ignores_is_warned_about(tmp_path, monkeypatch, capsys, thread_pool) -> None:
+    """A non-default option that the chosen model does not use is named on stderr."""
+    data = _write_input(tmp_path, _curve("PEPA"))
+    argv = _argv(data, tmp_path, "--model", "cv_empirical", "--min_noise_points", "3")
+    monkeypatch.setattr(sys, "argv", argv)
+
+    cli.main()
+
+    assert "--min_noise_points does not apply to cv_empirical" in capsys.readouterr().err
+
+
+def _compare_argv(data: Path, out: Path, *extra: str) -> list[str]:
+    return [
+        "loqculate",
+        "compare",
+        str(data),
+        str(data.parent / "unused_map.csv"),
+        "--format",
+        "generic",
+        "--output_path",
+        str(out),
+        *extra,
+    ]
+
+
+def test_compare_uses_the_options_and_reports_what_it_wrote(tmp_path, monkeypatch, capsys) -> None:
+    """compare builds each model with the options, passes the thresholds, and counts its figures."""
+    import loqculate.plotting as plotting
+
+    seen = []
+    monkeypatch.setattr(
+        plotting, "plot_model_comparison", lambda models, x, y, **kw: seen.append((models, kw))
+    )
+    data = _write_input(tmp_path, _curve("PEPA") + _curve("PEPB"))
+    argv = _compare_argv(
+        data, tmp_path, "--models", "piecewise_cf,original_cv", "--cv_thresh", "0.3",
+        "--bootreps", "10", "--chunk_size", "7",
+    )  # fmt: skip
+    monkeypatch.setattr(sys, "argv", argv)
+
+    cli.main()
+
+    assert len(seen) == 2
+    for models, kw in seen:
+        assert (kw["std_mult"], kw["cv_thresh"]) == (2.0, 0.3)
+        assert models["piecewise_cf"].n_boot_reps == 10
+        assert models["original_cv"].cv_thresh == 0.3
+    captured = capsys.readouterr()
+    assert "2 of 2 comparison plots written" in captured.out
+    assert "--n_threads and --chunk_size are ignored" in captured.err
+
+
+def test_compare_without_plots_says_nothing_was_written(tmp_path, monkeypatch, capsys) -> None:
+    data = _write_input(tmp_path, _curve("PEPA"))
+    monkeypatch.setattr(
+        sys, "argv", _compare_argv(data, tmp_path, "--plot", "n", "--bootreps", "10")
+    )
+
+    cli.main()
+
+    assert "No comparison plots written (--plot n)" in capsys.readouterr().out

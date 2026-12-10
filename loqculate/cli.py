@@ -48,6 +48,63 @@ from loqculate.config import (
 from loqculate.io import apply_multiplier, read_calibration_data, stream_csv_writer
 from loqculate.models import MODEL_REGISTRY
 
+# The model options on the command line, with their defaults.
+_MODEL_FLAG_DEFAULTS = {
+    "std_mult": DEFAULT_STD_MULT,
+    "cv_thresh": DEFAULT_CV_THRESH,
+    "bootreps": DEFAULT_BOOT_REPS,
+    "min_noise_points": DEFAULT_MIN_NOISE_POINTS,
+    "min_linear_points": DEFAULT_MIN_LINEAR_POINTS,
+    "sliding_window": DEFAULT_SLIDING_WINDOW,
+}
+
+# For each model, the constructor keyword each option goes to.  ``std_mult``
+# and ``cv_thresh`` also reach every model through ``lod()`` and ``loq()``
+# after the fit; a model that takes them in its constructor ignores those.
+_MODEL_OPTIONS = {
+    "piecewise_cf": {
+        "bootreps": "n_boot_reps",
+        "min_noise_points": "min_noise_points",
+        "min_linear_points": "min_linear_points",
+        "sliding_window": "sliding_window",
+    },
+    "piecewise_wls": {
+        "bootreps": "n_boot_reps",
+        "min_noise_points": "min_noise_points",
+        "min_linear_points": "min_linear_points",
+        "sliding_window": "sliding_window",
+    },
+    "cv_empirical": {"sliding_window": "sliding_window"},
+    "original_wls": {"bootreps": "n_boot", "std_mult": "std_mult", "cv_thresh": "cv_thresh"},
+    "original_cv": {"cv_thresh": "cv_thresh"},
+}
+
+# The options each model's results depend on.
+_MODEL_FLAGS_USED = {
+    "piecewise_cf": set(_MODEL_FLAG_DEFAULTS),
+    "piecewise_wls": set(_MODEL_FLAG_DEFAULTS),
+    "cv_empirical": {"cv_thresh", "sliding_window"},
+    "original_wls": {"std_mult", "cv_thresh", "bootreps"},
+    "original_cv": {"cv_thresh"},
+}
+
+
+def _model_kwargs(model_name: str, args: argparse.Namespace) -> dict:
+    """Return the constructor keywords that the command-line options give ``model_name``."""
+    return {keyword: getattr(args, flag) for flag, keyword in _MODEL_OPTIONS[model_name].items()}
+
+
+def _warn_ignored_flags(args: argparse.Namespace, model_names: list[str]) -> None:
+    """Warn on stderr about each option set to a non-default value that a model ignores."""
+    for flag, default in _MODEL_FLAG_DEFAULTS.items():
+        if getattr(args, flag) == default:
+            continue
+        ignoring = [m for m in model_names if flag not in _MODEL_FLAGS_USED[m]]
+        if ignoring:
+            sys.stderr.write(
+                f"WARNING: --{flag} does not apply to {', '.join(ignoring)} and is ignored there.\n"
+            )
+
 
 def _process_chunk(
     x_sorted: np.ndarray,
@@ -147,14 +204,8 @@ def _run_fit(args: argparse.Namespace) -> int:
         for i in range(0, len(uniq_peps), cs)
     ]
 
-    piecewise_kwargs: dict = {
-        "n_boot_reps": args.bootreps,
-        "min_noise_points": args.min_noise_points,
-        "min_linear_points": args.min_linear_points,
-        "sliding_window": args.sliding_window,
-    }
-    # Only piecewise models accept the full kwargs set.
-    model_kwargs = piecewise_kwargs if args.model.startswith("piecewise") else {}
+    _warn_ignored_flags(args, [args.model])
+    model_kwargs = _model_kwargs(args.model, args)
 
     output_dir = Path(args.output_path)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -228,18 +279,36 @@ def _run_fit(args: argparse.Namespace) -> int:
 
 
 def _plot_one(row: dict, x: np.ndarray, y: np.ndarray, args: argparse.Namespace) -> None:
-    """Fit and plot one peptide from its own observations (called from the main process)."""
+    """Refit one peptide with the run's options and draw its figure (in the main process).
+
+    The workers return rows, not models, so the figure comes from a refit with
+    the same options and seed, which marks the same LOD and LOQ as the row.
+    With ``--fast`` the row's LOQ is passed on, since the figure would
+    otherwise show the bootstrap LOQ.  A peptide whose fit failed is skipped;
+    its error is already on stderr.
+    """
     from loqculate.models import MODEL_REGISTRY
     from loqculate.plotting import plot_calibration, plot_cv_profile
 
+    if "error" in row:
+        return
     pep = row["peptide"]
     try:
-        model = MODEL_REGISTRY[args.model]()
+        model = MODEL_REGISTRY[args.model](**_model_kwargs(args.model, args))
         model.fit(x, y)
         if args.model == "cv_empirical":
-            plot_cv_profile(model, pep, output_path=args.output_path)
+            plot_cv_profile(model, pep, output_path=args.output_path, cv_thresh=args.cv_thresh)
         else:
-            plot_calibration(model, x, y, pep, output_path=args.output_path)
+            plot_calibration(
+                model,
+                x,
+                y,
+                pep,
+                output_path=args.output_path,
+                std_mult=args.std_mult,
+                cv_thresh=args.cv_thresh,
+                loq=row["LOQ"] if args.fast else None,
+            )
     except Exception as exc:
         sys.stderr.write(f"Plot error for {pep}: {exc}\n")
 
@@ -256,6 +325,11 @@ def _run_compare(args: argparse.Namespace) -> None:
     for nm in model_names:
         if nm not in MODEL_REGISTRY:
             sys.exit(f"Unknown model '{nm}'.  Available: {list(MODEL_REGISTRY.keys())}")
+    _warn_ignored_flags(args, model_names)
+    if args.n_threads != _default_threads() or args.chunk_size != DEFAULT_CHUNK_SIZE:
+        sys.stderr.write(
+            "WARNING: compare fits in one process; --n_threads and --chunk_size are ignored.\n"
+        )
 
     output_dir = Path(args.output_path)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -268,6 +342,7 @@ def _run_compare(args: argparse.Namespace) -> None:
     uniq_peps, group_starts = np.unique(peps_s, return_index=True)
     group_ends = np.append(group_starts[1:], len(peps_s))
 
+    n_written = 0
     for pep_idx, pep in enumerate(tqdm(uniq_peps, desc="comparing models")):
         s, e = int(group_starts[pep_idx]), int(group_ends[pep_idx])
         x = x_s[s:e]
@@ -276,18 +351,33 @@ def _run_compare(args: argparse.Namespace) -> None:
         fitted_models = {}
         for nm in model_names:
             try:
-                m = MODEL_REGISTRY[nm]()
+                m = MODEL_REGISTRY[nm](**_model_kwargs(nm, args))
                 m.fit(x, y)
                 fitted_models[nm] = m
             except Exception as exc:
                 sys.stderr.write(f"{nm} failed on {pep}: {exc}\n")
 
         if args.plot == "y" and fitted_models:
-            plot_model_comparison(
-                fitted_models, x, y, peptide_name=str(pep), output_path=output_dir
-            )
+            try:
+                plot_model_comparison(
+                    fitted_models,
+                    x,
+                    y,
+                    peptide_name=str(pep),
+                    output_path=output_dir,
+                    std_mult=args.std_mult,
+                    cv_thresh=args.cv_thresh,
+                )
+                n_written += 1
+            except Exception as exc:
+                sys.stderr.write(f"Plot error for {pep}: {exc}\n")
 
-    sys.stdout.write(f"Comparison plots written to {output_dir}\n")
+    if args.plot == "n":
+        sys.stdout.write("No comparison plots written (--plot n).\n")
+    else:
+        sys.stdout.write(
+            f"{n_written} of {len(uniq_peps)} comparison plots written to {output_dir}\n"
+        )
 
 
 def _at_least_one(text: str) -> int:
@@ -312,9 +402,13 @@ def _worker_count(text: str) -> int:
     return value
 
 
+def _default_threads() -> int:
+    """Return the default worker count: the CPU count minus 2, at least 1."""
+    return max(1, (os.cpu_count() or 1) - 2)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level ``loqculate`` argument parser with fit/compare subcommands."""
-    _default_threads = max(1, (os.cpu_count() or 1) - 2)
 
     parser = argparse.ArgumentParser(
         prog="loqculate",
@@ -360,7 +454,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     shared.add_argument(
         "--n_threads",
-        default=_default_threads,
+        default=_default_threads(),
         type=_worker_count,
         help="Worker processes (-1 = all CPUs)",
     )

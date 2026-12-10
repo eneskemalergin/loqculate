@@ -27,6 +27,7 @@ def plot_calibration(
     show: bool = False,
     std_mult: float = DEFAULT_STD_MULT,
     cv_thresh: float = DEFAULT_CV_THRESH,
+    loq: Optional[float] = None,
 ) -> Optional[plt.Figure]:
     """Plot calibration curve: scatter + fit + bootstrap CI + LOD/LOQ markers.
 
@@ -49,6 +50,10 @@ def plot_calibration(
         LOD standard deviation multiplier (forwarded to ``model.lod()``).
     cv_thresh:
         CV threshold (forwarded to ``model.loq()``).
+    loq:
+        LOQ to mark.  When *None*, ``model.loq(cv_thresh)``, the model's
+        default LOQ method.  Pass a value computed another way, such as the
+        delta-method LOQ, to mark that one instead.
 
     Returns
     -------
@@ -58,7 +63,8 @@ def plot_calibration(
     y = np.asarray(y, dtype=float)
 
     lod = model.lod(std_mult) if model.supports_lod() else np.inf
-    loq = model.loq(cv_thresh)
+    if loq is None:
+        loq = model.loq(cv_thresh)
 
     fig, axes = plt.subplots(2, 1, figsize=(5, 7))
     try:

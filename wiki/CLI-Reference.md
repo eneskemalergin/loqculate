@@ -10,20 +10,26 @@ loqculate compare --help
 
 ## Shared flags (parsed for both commands)
 
-| Flag | Default | Who actually uses it |
-| --- | --- | --- |
-| `--std_mult` | `2` | Passed to `lod(std_mult)` after fit. [PiecewiseCF](PiecewiseCF) and [PiecewiseWLS](PiecewiseWLS) honor it. [OriginalWLS](OriginalWLS) computes LOD inside `fit()` and ignores the later argument. |
-| `--cv_thresh` | `0.20` | Passed to `loq(cv_thresh)` after fit. Honored by PiecewiseCF, PiecewiseWLS, [EmpiricalCV](EmpiricalCV). OriginalWLS and [OriginalCV](OriginalCV) ignore it after fit. Threshold sense is `<=` for `find_loq_threshold`, strict `<` for OriginalWLS. |
-| `--bootreps` | `100` | Forwarded only when `--model` starts with `piecewise`. OriginalWLS keeps constructor `n_boot=100`. |
-| `--min_noise_points` | `2` | Piecewise constructors only. OriginalWLS stores the value and does not use it in LOD. |
-| `--min_linear_points` | `1` | Piecewise constructors only. Unused in OriginalWLS LOD. |
-| `--sliding_window` | `3` | Piecewise constructors only. EmpiricalCV keeps constructor `3`. |
-| `--multiplier_file` | unset | All models. CSV `peptide,multiplier`. Inner join. |
-| `--output_path` | cwd | Created if missing. |
-| `--plot` | `y` | `y` or `n`. |
-| `--format` | `auto` | See [Input formats](Input-Formats). |
-| `--chunk_size` | `100` | Peptides per worker batch (`fit`). At least 1. |
-| `--n_threads` | `cpu_count - 2` | Worker processes. At least 1; `-1` means all CPUs. |
+| Flag                  | Default         | Used by                   |
+| --------------------- | --------------- | ------------------------- |
+| `--std_mult`          | `2`             | piecewise, `original_wls` |
+| `--cv_thresh`         | `0.20`          | every model               |
+| `--bootreps`          | `100`           | piecewise, `original_wls` |
+| `--min_noise_points`  | `2`             | piecewise                 |
+| `--min_linear_points` | `1`             | piecewise                 |
+| `--sliding_window`    | `3`             | piecewise, `cv_empirical` |
+| `--multiplier_file`   | unset           | every model               |
+| `--output_path`       | cwd             | both commands             |
+| `--plot`              | `y`             | both commands             |
+| `--format`            | `auto`          | both commands             |
+| `--chunk_size`        | `100`           | `fit`                     |
+| `--n_threads`         | `cpu_count - 2` | `fit`                     |
+
+- "piecewise" is `piecewise_cf` and `piecewise_wls`. [OriginalWLS](OriginalWLS) takes `--std_mult`, `--cv_thresh`, and `--bootreps` in its constructor, [OriginalCV](OriginalCV) takes `--cv_thresh`, and [EmpiricalCV](EmpiricalCV) takes `--sliding_window`.
+- A flag set to a value other than its default that a chosen model does not use prints a warning naming the model. `compare` warns the same way about `--n_threads` and `--chunk_size`, since it runs in one process.
+- The threshold sense is `<=` for every model except OriginalWLS, which uses strict `<`.
+- `--chunk_size` is at least 1. `--n_threads` is at least 1, or `-1` for all CPUs.
+- `--multiplier_file` is a CSV with `peptide` and `multiplier` ([Input formats](Input-Formats)). `--output_path` is created if missing. `--plot` is `y` or `n`.
 
 The LOD formula is not `noise + std_mult * sigma`. For the piecewise models it is $(c + \mathrm{std\_mult}\cdot\sigma - b)/a$. See [PiecewiseCF](PiecewiseCF).
 
@@ -36,6 +42,8 @@ loqculate fit DATA MAP [--model piecewise_cf] [--fast]
 `--model`: `piecewise_cf`, `piecewise_wls`, `cv_empirical`, `original_wls`, `original_cv`.
 
 `--fast`: [PiecewiseCF](PiecewiseCF) only. Delta LOQ first; bootstrap once if that value is infinite. Other models `sys.exit` with an error.
+
+With `--plot y`, each peptide's figure comes from a refit with the same options and seed, so it marks the LOD and LOQ of its row in `figuresofmerit.csv`; with `--fast` it marks the row's LOQ. A peptide whose fit failed gets no figure.
 
 A peptide that raises during the fit or the LOD or LOQ computation is logged to stderr and still written, with `nan` for each value that was not computed. `inf` means undetermined, never an error. The run continues, and a closing line on stderr counts these peptides.
 
@@ -55,4 +63,4 @@ Exit status:
 loqculate compare DATA MAP [--models piecewise_cf,piecewise_wls]
 ```
 
-Unknown names exit and print `MODEL_REGISTRY` keys. Failed models on one peptide are logged and omitted from that peptide's overlay. No CSV of LOD/LOQ.
+Each model is built with the shared flags it uses, and `--std_mult` and `--cv_thresh` reach the overlay. Unknown names exit and print `MODEL_REGISTRY` keys. Failed models on one peptide are logged and omitted from that peptide's overlay. The run ends with how many plots it wrote. No CSV of LOD/LOQ.

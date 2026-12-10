@@ -14,7 +14,7 @@ The original script used lmfit. This class uses `scipy.optimize.least_squares(..
 - Solver: TRF, `max_nfev=5000`. Unlike PiecewiseWLS, a solver failure is not caught; `result.x` is used as returned.
 - LOD and bootstrap LOQ are computed **inside** `fit()`, not lazily.
 
-`lod(std_mult)` and `loq(cv_thresh)` after fit ignore those arguments and return the values stored at fit time. Constructor `std_mult` and `cv_thresh` (defaults 2 and 0.20) are the ones that matter. The CLI passes `--std_mult` / `--cv_thresh` into `lod()` / `loq()` after fit, so **those CLI flags do not change OriginalWLS output**. `--bootreps` is also not forwarded (name does not start with `piecewise`).
+`lod(std_mult)` and `loq(cv_thresh)` after fit ignore those arguments and return the values stored at fit time. Constructor `std_mult`, `cv_thresh`, and `n_boot` (defaults 2, 0.20, and 100) are the ones that matter, and the CLI builds the model with `--std_mult`, `--cv_thresh`, and `--bootreps`. `--min_noise_points`, `--min_linear_points`, and `--sliding_window` are unused, and a non-default value prints a warning.
 
 ## LOD
 

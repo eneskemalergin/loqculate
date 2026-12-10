@@ -21,7 +21,7 @@ Look at `--plot y` before lowering `cv_thresh`.
 
 ## `--cv_thresh` or `--bootreps` seemed to do nothing
 
-[CLI reference](CLI-Reference): several flags are parsed always and forwarded only to some models. OriginalWLS and OriginalCV compute LOQ during `fit()` from constructor defaults.
+Each model uses only some flags ([CLI reference](CLI-Reference), Shared flags). A flag the chosen model does not use prints `WARNING: --<flag> does not apply to <model>`. Check stderr.
 
 ## Peptide count looks low
 
