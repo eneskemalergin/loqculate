@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 from contextlib import redirect_stdout
 from types import SimpleNamespace
@@ -75,9 +76,11 @@ def test_run_fit_forwards_fast_to_worker(tmp_path, monkeypatch) -> None:
             return False
 
         def submit(self, fn, *args):
+            bound = inspect.signature(fn).bind(*args).arguments
             captured["fn"] = fn
-            captured["fast"] = args[8]
-            captured["model"] = args[4]
+            captured["fast"] = bound["fast"]
+            captured["model"] = bound["model_name"]
+            captured["model_kwargs"] = bound["model_kwargs"]
             return _FakeFuture()
 
     monkeypatch.setattr(cli, "ProcessPoolExecutor", _FakePool)
@@ -106,6 +109,12 @@ def test_run_fit_forwards_fast_to_worker(tmp_path, monkeypatch) -> None:
     assert captured["fn"] is cli._process_chunk
     assert captured["model"] == "piecewise_cf"
     assert captured["fast"] is True
+    assert captured["model_kwargs"] == {
+        "n_boot_reps": 0,
+        "min_noise_points": 3,
+        "min_linear_points": 3,
+        "sliding_window": 3,
+    }
 
     args.fast = False
     _run_fit(args)
@@ -220,8 +229,9 @@ def test_fit_help_mentions_fast_without_fda_ema() -> None:
     buf = io.StringIO()
     with pytest.raises(SystemExit), redirect_stdout(buf):
         parser.parse_args(["fit", "--help"])
-    help_text = buf.getvalue()
+    help_text = " ".join(buf.getvalue().split())
     assert "--fast" in help_text
-    assert "delta" in help_text.lower()
+    assert "For piecewise_cf only" in help_text
+    assert "fall back to bootstrap once" in help_text
     assert "FDA" not in help_text
     assert "EMA" not in help_text

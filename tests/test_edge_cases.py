@@ -1,32 +1,37 @@
-"""Edge-case scenario tests: degenerate inputs must not crash or hang.
+"""Edge-case scenario tests: degenerate inputs must not crash, hang, or give a wrong value.
 
-Each test targets one named scenario from ``loqculate.testing.scenarios``.
-The parametrised ``edge_case`` fixture in conftest.py supplies all scenarios;
-each test skips irrelevant ones so the intent stays focused.
+Each test builds one named scenario from ``loqculate.testing.scenarios`` or a
+small constructed curve.
 """
+
+from __future__ import annotations
 
 import numpy as np
 import pytest
 
 from loqculate.models import EmpiricalCV, PiecewiseWLS
+from loqculate.testing.scenarios import get_scenario
+from loqculate.utils.threshold import find_loq_threshold
+
+
+def _first_peptide(name: str) -> tuple[np.ndarray, np.ndarray]:
+    """Return the concentration and area arrays of a scenario's first peptide."""
+    dataset = get_scenario(name).generate()
+    mask = dataset.peptide == dataset.peptide[0]
+    return dataset.concentration[mask], dataset.area[mask]
+
 
 # ---------------------------------------------------------------------------
 # PiecewiseWLS edge cases
 # ---------------------------------------------------------------------------
 
 
-def test_all_zero_does_not_hang(edge_case):
-    """All-zero areas must not hang and must return LOD = inf."""
-    name, dataset = edge_case
-    if name != "all_zero":
-        pytest.skip(f"scenario under test is all_zero, got {name}")
-    pep = dataset.peptide[0]
-    mask = dataset.peptide == pep
-    x = dataset.concentration[mask]
-    y = dataset.area[mask]
+def test_all_zero_does_not_hang():
+    """All-zero areas fit flat and give an infinite LOD."""
+    x, y = _first_peptide("all_zero")
 
-    model = PiecewiseWLS(n_boot_reps=10)
-    model.fit(x, y)
+    model = PiecewiseWLS(n_boot_reps=10).fit(x, y)
+
     assert model.params_["slope"] == 0.0
     assert model.lod() == np.inf
 
@@ -41,69 +46,36 @@ def test_constant_area_fit_is_flat():
     assert model.lod() == np.inf
 
 
-def test_all_noise_lod_inf(edge_case):
-    """No linear signal (slope=0) → LOD must be inf."""
-    name, dataset = edge_case
-    if name != "all_noise":
-        pytest.skip(f"scenario under test is all_zero, got {name}")
-    pep = dataset.peptide[0]
-    mask = dataset.peptide == pep
-    x = dataset.concentration[mask]
-    y = dataset.area[mask]
+def test_all_noise_lod_inf():
+    """No linear signal gives an infinite LOD, never NaN."""
+    x, y = _first_peptide("all_noise")
+
+    lod = PiecewiseWLS(n_boot_reps=10).fit(x, y).lod()
+
+    assert lod == np.inf
+
+
+def test_model_loq_is_the_sliding_window_threshold_of_its_cv_profile():
+    """loq() applies the sliding-window rule to the model's own bootstrap CV grid."""
+    x, y = _first_peptide("ideal_curve")
+    model = PiecewiseWLS(n_boot_reps=30, seed=42, sliding_window=3).fit(x, y)
+
+    loq = model.loq(cv_thresh=0.2)
+    expected = find_loq_threshold(model._x_grid, model._boot_summary["cv"], cv_thresh=0.2, window=3)
+
+    assert np.isfinite(loq)
+    assert loq == expected
+
+
+@pytest.mark.parametrize("name", ["sparse_curve", "wide_dynamic_range"])
+def test_sparse_or_wide_curve_gives_ordered_finite_limits(name):
+    """Four levels, or five orders of magnitude in x, still give 0 < LOD <= LOQ < max(x)."""
+    x, y = _first_peptide(name)
 
     model = PiecewiseWLS(n_boot_reps=10).fit(x, y)
-    lod = model.lod()
-    assert lod == np.inf or not np.isfinite(lod)
+    lod, loq = model.lod(), model.loq()
 
-
-def test_high_cv_bounce_loq_not_first_crossing(edge_case):
-    """Sliding window must not return the first CV-below-threshold point
-    when the CV bounces back above threshold immediately after."""
-    name, dataset = edge_case
-    if name != "high_cv_bounce":
-        pytest.skip(f"scenario under test is all_zero, got {name}")
-    pep = dataset.peptide[0]
-    mask = dataset.peptide == pep
-    x = dataset.concentration[mask]
-    y = dataset.area[mask]
-
-    model = PiecewiseWLS(n_boot_reps=20, sliding_window=3).fit(x, y)
-    # We can't assert a specific LOQ value; we just check it doesn't crash
-    # and returns a float (possibly inf if the bounce keeps CV high throughout)
-    loq = model.loq()
-    assert isinstance(loq, float)
-
-
-def test_sparse_curve_does_not_crash(edge_case):
-    """4-concentration sparse grid must not crash (just may return inf)."""
-    name, dataset = edge_case
-    if name != "sparse_curve":
-        pytest.skip(f"scenario under test is all_zero, got {name}")
-    pep = dataset.peptide[0]
-    mask = dataset.peptide == pep
-    x = dataset.concentration[mask]
-    y = dataset.area[mask]
-
-    model = PiecewiseWLS(n_boot_reps=10).fit(x, y)
-    lod = model.lod()
-    loq = model.loq()
-    assert isinstance(lod, float)
-    assert isinstance(loq, float)
-
-
-def test_wide_dynamic_range_does_not_crash(edge_case):
-    """Five orders of magnitude in x → weight clipping must not destabilise fit."""
-    name, dataset = edge_case
-    if name != "wide_dynamic_range":
-        pytest.skip(f"scenario under test is all_zero, got {name}")
-    pep = dataset.peptide[0]
-    mask = dataset.peptide == pep
-    x = dataset.concentration[mask]
-    y = dataset.area[mask]
-
-    model = PiecewiseWLS(n_boot_reps=10).fit(x, y)
-    assert model.is_fitted_
-    assert isinstance(model.lod(), float)
+    assert 0 < lod <= loq < np.max(x)
 
 
 # ---------------------------------------------------------------------------
@@ -111,30 +83,35 @@ def test_wide_dynamic_range_does_not_crash(edge_case):
 # ---------------------------------------------------------------------------
 
 
-def test_single_replicate_rejects_empirical_cv(edge_case):
-    """n=1 per concentration → CV is mathematically undefined → ValueError."""
-    name, dataset = edge_case
-    if name != "single_replicate":
-        pytest.skip(f"scenario under test is all_zero, got {name}")
-    pep = dataset.peptide[0]
-    mask = dataset.peptide == pep
-    x = dataset.concentration[mask]
-    y = dataset.area[mask]
+def test_empirical_cv_loq_skips_a_level_that_bounces_back():
+    """A level that passes the CV threshold but is followed by one that fails is not the LOQ.
+
+    Three replicates m * (1 - d, 1, 1 + d) have a CV of exactly d.
+    """
+    levels = [1.0, 2.0, 3.0, 4.0, 5.0]
+    cvs = [0.10, 0.50, 0.05, 0.05, 0.05]
+    x = np.repeat(levels, 3)
+    y = np.concatenate(
+        [1000.0 * c * np.array([1.0 - d, 1.0, 1.0 + d]) for c, d in zip(levels, cvs)]
+    )
+
+    assert EmpiricalCV(sliding_window=1).fit(x, y).loq() == 1.0
+    assert EmpiricalCV(sliding_window=3).fit(x, y).loq() == 3.0
+
+
+def test_single_replicate_rejects_empirical_cv():
+    """One replicate per concentration leaves CV undefined, so fit raises ValueError."""
+    x, y = _first_peptide("single_replicate")
 
     with pytest.raises(ValueError, match="replicate"):
         EmpiricalCV().fit(x, y)
 
 
-def test_blank_only_low_cv_loq_positive(edge_case):
-    """LOQ must be > 0 even when blank concentration has very low CV."""
-    name, dataset = edge_case
-    if name != "blank_only_low_cv":
-        pytest.skip(f"scenario under test is all_zero, got {name}")
-    pep = dataset.peptide[0]
-    mask = dataset.peptide == pep
-    x = dataset.concentration[mask]
-    y = dataset.area[mask]
+def test_blank_with_low_cv_is_never_the_loq():
+    """A blank whose CV passes the threshold is skipped; the LOQ is the first positive level."""
+    x, y = _first_peptide("blank_only_low_cv")
 
     model = EmpiricalCV().fit(x, y)
-    loq = model.loq()
-    assert loq > 0 or loq == np.inf
+
+    assert model.cv_table_[0.0] < 0.2
+    assert model.loq() == 0.5

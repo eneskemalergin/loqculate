@@ -37,7 +37,7 @@ class TestFindLoqThreshold:
         x = np.array([0.0, 1.0, 2.0, 3.0])
         cv = np.array([0.01, 0.30, 0.15, 0.10])
         loq = find_loq_threshold(x, cv, cv_thresh=0.2, window=2)
-        assert loq > 0
+        assert loq == 2.0
 
     def test_empty_grid(self):
         assert find_loq_threshold(np.array([]), np.array([]), cv_thresh=0.2, window=3) == np.inf

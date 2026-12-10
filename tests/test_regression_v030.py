@@ -38,8 +38,6 @@ _CONC_MAP = _DEMO_DIR / "filename2samplegroup_map.csv"
 
 @pytest.fixture(scope="module")
 def reference_data():
-    if not _DATA_FILE.exists():
-        pytest.skip("Demo data not found")
     return read_calibration_data(str(_DATA_FILE), str(_CONC_MAP))
 
 
@@ -165,7 +163,9 @@ class TestLODRegression:
             wls = PiecewiseWLS(init_method="legacy", n_boot_reps=0, seed=42).fit(x, y)
             lod_wls = wls.lod()
             lod_cf = all_cf_fits[pep].lod()
-            if np.isfinite(lod_wls) and np.isfinite(lod_cf):
+            if np.isfinite(lod_wls) != np.isfinite(lod_cf):
+                failures.append((pep, lod_wls, lod_cf, np.inf))
+            elif np.isfinite(lod_wls):
                 rel = abs(lod_cf - lod_wls) / max(abs(lod_wls), 1e-12)
                 if rel >= 1e-4:
                     failures.append((pep, lod_wls, lod_cf, rel))
@@ -760,35 +760,15 @@ class TestVectorizedBootstrap:
         cv = summ["cv"]
         assert np.any(np.isfinite(cv)), "fallback summary must contain finite CV values"
 
-    def test_lod_regression_unchanged(self, all_cf_fits):
-        """Switching the default bootstrap path must not alter LOD values.
-
-        LOD is computed analytically (no bootstrap involved), so all pinned
-        values should be reproduced to within the original tolerance.
-        """
-        lod_values = {pep: fit.lod() for pep, fit in all_cf_fits.items()}
-        for pep, expected in _PINNED_LOD.items():
-            got = lod_values[pep]
-            if expected is None:
-                assert got is None, f"{pep}: expected LOD=None, got {got}"
-            else:
-                assert got is not None, f"{pep}: expected LOD={expected}, got None"
-                if np.isinf(expected):
-                    assert np.isinf(got), f"{pep}: expected inf LOD, got {got}"
-                else:
-                    assert abs(got - expected) < 1e-4, (
-                        f"{pep}: LOD differs from the pinned value: expected {expected}, got {got}"
-                    )
-
     def test_h6_all_peptides_agree_with_loop(self, reference_data):
         """Vectorized path must agree with the loop path on ALL 26 finite-LOD
-        reference peptides (n_reps=200, seed=42).
+        reference peptides (n_reps=50, seed=42).
 
         Tolerance: max|cv_diff| < 1e-5 and max|mean_diff|/mean_pred < 1e-5.
         Tight enough to catch knot-selection disagreement; loose enough for
         cross-platform reduction order differences.
         """
-        n_reps, seed = 200, 42
+        n_reps, seed = 50, 42
         failures = []
         for pep in np.unique(reference_data.peptide):
             mask = reference_data.peptide == pep

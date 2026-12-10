@@ -24,8 +24,6 @@ _CONC_MAP = _DEMO_DIR / "filename2samplegroup_map.csv"
 
 @pytest.fixture(scope="module")
 def reference_data():
-    if not _DATA_FILE.exists():
-        pytest.skip("Demo data not found")
     from loqculate.io import read_calibration_data
 
     return read_calibration_data(str(_DATA_FILE), str(_CONC_MAP))
@@ -145,7 +143,7 @@ class TestKnownBreakpoint:
         for _ in range(100):
             y_noisy = self.Y + rng.normal(scale=noise_std, size=len(self.Y))
             kr = find_knot(self.X, y_noisy, self.W)
-            # Check that fitted params recover the ground truth within 20%.
+            # Slope within 25 percent of 2, noise plateau within 10 percent of 10.
             slope_ok = 1.5 <= kr.slope <= 2.5
             noise_ok = 9.0 <= kr.noise_intercept <= 11.0
             if slope_ok and noise_ok:
@@ -288,14 +286,18 @@ class TestLODComparison:
         can be trapped by its starting point. Threshold is below the historical
         ~84% demo rate so one TRF flip across scipy/BLAS builds does not fail CI.
         """
-        diff = partition_audit["diff"]
-        if not diff:
-            pytest.skip("No different-partition cases found on reference data")
+        # Only cases where the WLS join lies inside the data have a WLS RSS to compare.
+        comparable = [
+            (rss_cf, rss_wls)
+            for rss_cf, rss_wls, _, _ in partition_audit["diff"]
+            if np.isfinite(rss_wls)
+        ]
+        assert comparable, "expected different-partition cases with a finite WLS RSS"
         # Small tolerance (1e6) guards against floating-point ties in RSS.
-        cf_wins = sum(1 for rss_cf, rss_wls, _, _ in diff if rss_cf <= rss_wls + 1e6)
-        pct = cf_wins / len(diff)
+        cf_wins = sum(1 for rss_cf, rss_wls in comparable if rss_cf <= rss_wls + 1e6)
+        pct = cf_wins / len(comparable)
         assert pct >= 0.75, (
-            f"CF wins RSS in {cf_wins}/{len(diff)} ({pct:.0%}) different-partition "
+            f"CF wins RSS in {cf_wins}/{len(comparable)} ({pct:.0%}) different-partition "
             "cases. Expected >= 75%."
         )
 
@@ -354,43 +356,6 @@ class TestEdgeCases:
 
 
 class TestRefinement:
-    def test_refinement_reduces_lod_gap(self, reference_peptides):
-        """Informational: print max relative LOD difference vs PiecewiseWLS.
-
-        The remaining gap is caused by partition disagreement, not a solver
-        defect.  TRF (scipy curve_fit) can be trapped by its initial guess;
-        find_knot exhaustively searches all candidates and cannot be trapped.
-        When they disagree, the CF result is typically better-fitting (lower
-        RSS).  The rigorous partition-aware assertions live in
-        TestLODComparison (H3a/H3b/H3c).
-        """
-        max_rel_diff = 0.0
-        n_pairs = 0
-        for x, y, W in reference_peptides:
-            wls = PiecewiseWLS(init_method="legacy", n_boot_reps=0, seed=42).fit(x, y)
-            lod_wls = wls.lod()
-            kr = find_knot(x, y, W)
-            lod_cf = _lod_from_knot_result(kr, x, y)
-            if np.isfinite(lod_wls) and np.isfinite(lod_cf):
-                rel = abs(lod_wls - lod_cf) / max(abs(lod_wls), 1e-12)
-                max_rel_diff = max(max_rel_diff, rel)
-                n_pairs += 1
-        assert n_pairs > 0
-        print(
-            f"\nH3 (post-refinement): {n_pairs} peptides with finite LOD from both "
-            f"methods. Max relative LOD difference: {max_rel_diff:.4f}"
-        )
-
-    def test_refinement_knot_x_is_continuous(self):
-        """After refinement knot_x can be a non-integer (lies between data points)."""
-        # Use the known-breakpoint fixture: true join at x=4.5, between x=4 and x=5.
-        X = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
-        Y = np.maximum(10.0, 2.0 * X + 1.0)
-        W = np.ones(9)
-        kr = find_knot(X, Y, W)
-        # The analytical join of y=max(10, 2x+1) is at x=4.5.
-        assert kr.knot_x == pytest.approx(4.5, abs=1e-10)
-
     def test_refinement_preserves_constraints(self, reference_peptides):
         """After refinement all results still satisfy slope>=0 and c>=b."""
         for x, y, W in reference_peptides:

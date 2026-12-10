@@ -101,7 +101,7 @@ SCENARIOS: dict[str, CurveSimulator] = {
         cv=0.1,
         seed=3,
     ),
-    # n_replicates=1 — EmpiricalCV should warn and CV will be NaN
+    # n_replicates=1: EmpiricalCV raises ValueError, because CV needs two replicates
     "single_replicate": CurveSimulator(
         slope=5000.0,
         intercept_linear=200.0,

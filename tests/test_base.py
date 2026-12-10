@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from loqculate.models import EmpiricalCV, PiecewiseWLS
+from loqculate.models import EmpiricalCV, PiecewiseCF, PiecewiseWLS
 from loqculate.models.base import CalibrationModel
 
 # Concrete models under test
@@ -119,6 +119,59 @@ class TestPiecewiseWLS:
         assert model.params_["slope"] > 0
 
 
+class TestLODGuards:
+    """Each LOD guard turns a value the data cannot support into inf.
+
+    The base curve has a plateau near 11 and a line of slope 100, so two
+    observations lie below the intersection and the LOD is finite by default.
+    """
+
+    X = np.array([0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+    Y = np.array([10.0, 12.0, 100.0, 200.0, 300.0, 400.0, 500.0])
+
+    @pytest.mark.parametrize("model_cls", [PiecewiseCF, PiecewiseWLS])
+    def test_default_lod_is_finite(self, model_cls):
+        """Two noise observations and five levels above the LOD give a finite LOD."""
+        lod = model_cls(n_boot_reps=0).fit(self.X, self.Y).lod()
+
+        assert lod == pytest.approx(0.138284271247, rel=1e-6)
+
+    @pytest.mark.parametrize("model_cls", [PiecewiseCF, PiecewiseWLS])
+    def test_too_few_noise_points_gives_inf(self, model_cls):
+        """Fewer observations below the intersection than min_noise_points give inf."""
+        lod = model_cls(n_boot_reps=0, min_noise_points=3).fit(self.X, self.Y).lod()
+
+        assert lod == np.inf
+
+    @pytest.mark.parametrize("model_cls", [PiecewiseCF, PiecewiseWLS])
+    def test_too_few_levels_above_lod_gives_inf(self, model_cls):
+        """Fewer concentration levels above the LOD than min_linear_points give inf."""
+        lod = model_cls(n_boot_reps=0, min_linear_points=10).fit(self.X, self.Y).lod()
+
+        assert lod == np.inf
+
+    @pytest.mark.parametrize("model_cls", [PiecewiseCF, PiecewiseWLS])
+    def test_lod_above_highest_level_gives_inf(self, model_cls):
+        """A noisy plateau puts the raw LOD (about 11) above the highest level (4): inf.
+
+        ``min_linear_points=0`` keeps the levels-above-LOD guard out of the way,
+        so only the highest-level guard can make the LOD infinite.
+        """
+        x = np.array([0.0, 0.0, 1.0, 1.0, 2.0, 3.0, 4.0])
+        y = np.array([0.0, 900.0, 0.0, 900.0, 600.0, 700.0, 800.0])
+
+        lod = model_cls(n_boot_reps=0, min_linear_points=0).fit(x, y).lod()
+
+        assert lod == np.inf
+
+    def test_piecewise_cf_fewer_than_three_levels_raises(self):
+        """PiecewiseCF needs three concentration levels to place a knot."""
+        with pytest.raises(ValueError, match="3 unique x"):
+            PiecewiseCF(n_boot_reps=0).fit(
+                np.array([1.0, 1.0, 2.0, 2.0]), np.array([1.0, 2.0, 3.0, 4.0])
+            )
+
+
 class TestEmpiricalCV:
     def test_lod_inf(self, simple_xy):
         x, y = simple_xy
@@ -136,15 +189,16 @@ class TestEmpiricalCV:
         assert len(model.cv_table_) == 3
 
     def test_loq_excludes_zero_conc(self):
-        """LOQ must not be assigned to concentration 0."""
+        """A blank whose CV passes the threshold is skipped; the LOQ is the first positive level."""
         concs = np.repeat([0.0, 1.0, 10.0, 100.0], 5)
-        areas = np.tile([100, 600, 5500, 51000], 5).astype(float)
-        # Add small noise
+        areas = np.repeat([100, 600, 5500, 51000], 5).astype(float)
         rng = np.random.default_rng(0)
         areas += rng.normal(0, 10, size=len(areas))
+
         model = EmpiricalCV().fit(concs, areas)
-        loq = model.loq(cv_thresh=0.2)
-        assert loq > 0 or loq == np.inf
+
+        assert model.cv_table_[0.0] < 0.2
+        assert model.loq(cv_thresh=0.2) == 1.0
 
     def test_single_replicate_raises(self):
         """Fitting with n=1 at every concentration must raise ValueError (CV undefined)."""

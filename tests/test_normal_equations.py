@@ -31,7 +31,6 @@ class TestWeightedMean:
         W = np.ones(3)
         mean, rss = weighted_mean(y, W)
         assert mean == pytest.approx(3.0)
-        assert rss == pytest.approx(8.0)  # 1^2 + 0^2 + 2^2 = 1 + 0 + 4 = ... wait
         # rss = 1*(1-3)^2 + 1*(3-3)^2 + 1*(5-3)^2 = 4 + 0 + 4 = 8
         assert rss == pytest.approx(8.0)
 
