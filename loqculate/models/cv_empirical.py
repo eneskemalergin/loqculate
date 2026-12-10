@@ -11,36 +11,13 @@ from loqculate.utils.cv import vectorized_cv_stats as _vectorized_cv_stats
 from loqculate.utils.threshold import find_loq_threshold
 
 
-def _sliding_window_loq(
-    concs: np.ndarray,
-    cvs: np.ndarray,
-    cv_thresh: float,
-    window: int,
-) -> float:
-    """Same logic as find_loq_threshold but inlined for zero-overhead bulk use."""
-    pos = concs > 0
-    x_pos = concs[pos]
-    cv_pos = cvs[pos]
-    n = len(x_pos)
-    if n == 0:
-        return np.inf
-    ew = min(window, n)
-    below = cv_pos <= cv_thresh
-    for i in range(n - ew + 1):
-        if below[i : i + ew].all():
-            return float(x_pos[i])
-    remaining = n - (n - ew + 1)
-    if remaining > 0 and below[n - ew :].all():
-        return float(x_pos[n - ew])
-    return np.inf
-
-
 class EmpiricalCV(CalibrationModel):
     """Empirical CV model: derives LOQ directly from replicate CVs.
 
     This model has **no regression**.  It groups replicate measurements at
     each concentration level, computes CV = std/mean, and applies the same
     sliding-window threshold search used by :class:`PiecewiseCF` and :class:`PiecewiseWLS`.
+    A level whose mean area is zero or less has no CV and is never the LOQ.
 
     It is a reimplementation of the original ``loq_by_cv.py`` on ``CalibrationModel``.
 
@@ -52,6 +29,11 @@ class EmpiricalCV(CalibrationModel):
     sliding_window:
         Consecutive calibration points that must stay below ``cv_thresh``.
         Dynamically capped at the number of available distinct concentrations.
+
+    Raises
+    ------
+    ValueError
+        If ``sliding_window`` is less than 1.
     """
 
     def __init__(
@@ -60,6 +42,8 @@ class EmpiricalCV(CalibrationModel):
         sliding_window: int = DEFAULT_SLIDING_WINDOW,
     ) -> None:
         super().__init__()
+        if sliding_window < 1:
+            raise ValueError(f"sliding_window must be at least 1, got {sliding_window}.")
         self.min_replicates = min_replicates
         self.sliding_window = sliding_window
 
@@ -99,8 +83,9 @@ class EmpiricalCV(CalibrationModel):
         self.y_ = y
         self.weights_ = None  # not used
 
-        # Vectorized groupby via bincount — replaces Python for-loop
         unique_concs, counts, means, cvs = _vectorized_cv_stats(x, y)
+        # A level whose mean is zero or less has no CV, so it is never the LOQ.
+        cvs = np.where(means > 0, cvs, np.nan)
 
         # Pre-check: if NO concentration has ≥2 replicates, CV is entirely
         # uncomputable.
@@ -236,46 +221,46 @@ class EmpiricalCV(CalibrationModel):
         dict
             ``{peptide_name: loq_value}`` where loq is ``np.inf`` if
             undetermined.
+
+        Raises
+        ------
+        ValueError
+            If ``sliding_window`` is less than 1.
         """
+        if sliding_window < 1:
+            raise ValueError(f"sliding_window must be at least 1, got {sliding_window}.")
         peptides = np.asarray(peptides)
         concentrations = np.asarray(concentrations, dtype=float)
         areas = np.asarray(areas, dtype=float)
 
-        # Step 1: Encode (peptide, concentration) pairs as integer labels
-        # for fast bincount groupby.
+        # Encode (peptide, concentration) pairs as one integer group label.
         unique_peps, pep_inv = np.unique(peptides, return_inverse=True)
         unique_concs, conc_inv = np.unique(concentrations, return_inverse=True)
         n_peps = len(unique_peps)
         n_concs = len(unique_concs)
-
-        # Combined group index: pep_idx * n_concs + conc_idx
         group_idx = pep_inv * n_concs + conc_inv
         n_groups = n_peps * n_concs
 
-        counts = np.bincount(group_idx, minlength=n_groups).reshape(n_peps, n_concs).astype(float)
-        sums = np.bincount(group_idx, weights=areas, minlength=n_groups).reshape(n_peps, n_concs)
-        sum_sq = np.bincount(group_idx, weights=areas * areas, minlength=n_groups).reshape(
-            n_peps, n_concs
-        )
-
+        counts = np.bincount(group_idx, minlength=n_groups).astype(float)
+        sums = np.bincount(group_idx, weights=areas, minlength=n_groups)
         with np.errstate(invalid="ignore", divide="ignore"):
             means = np.where(counts > 0, sums / counts, 0.0)
-            var = np.where(
-                counts > 1,
-                (sum_sq / counts - means**2) * counts / (counts - 1.0),
-                0.0,
-            )
-        var = np.maximum(var, 0.0)
-        stds = np.sqrt(var)
-
+        # Sample variance from values centred on their group mean, as in fit().
+        centred = areas - means[group_idx]
+        sum_sq = np.bincount(group_idx, weights=centred * centred, minlength=n_groups)
         with np.errstate(invalid="ignore", divide="ignore"):
-            cvs = np.where((counts >= 2) & (means != 0), stds / means, np.nan)
+            stds = np.sqrt(np.where(counts > 1, sum_sq / (counts - 1.0), 0.0))
+            cvs = np.where((counts >= 2) & (means > 0), stds / means, np.nan)
 
-        # Step 2: For each peptide, apply sliding-window LOQ search on
-        #         the concentration axis (excluding conc=0).
+        counts = counts.reshape(n_peps, n_concs)
+        cvs = cvs.reshape(n_peps, n_concs)
+
+        # Per peptide, search only the levels it was measured at, as fit() does.
         results: Dict[str, float] = {}
         for pi in range(n_peps):
-            loq = _sliding_window_loq(unique_concs, cvs[pi], cv_thresh, sliding_window)
-            results[str(unique_peps[pi])] = loq
+            present = counts[pi] > 0
+            results[str(unique_peps[pi])] = find_loq_threshold(
+                unique_concs[present], cvs[pi][present], cv_thresh=cv_thresh, window=sliding_window
+            )
 
         return results

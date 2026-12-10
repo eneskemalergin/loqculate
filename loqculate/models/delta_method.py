@@ -158,7 +158,8 @@ def delta_cv_profile(
     var = np.maximum(float(mse) / W0 + quad, 0.0)
 
     cv = np.full(x_grid.shape, np.inf, dtype=float)
-    usable = np.isfinite(y_hat) & (y_hat != 0.0)
+    # No CV from a predicted signal of zero or less: such a point is never an LOQ.
+    usable = np.isfinite(y_hat) & (y_hat > 0.0)
     if np.isfinite(x_star):
         usable &= np.abs(x_grid - x_star) >= half_band
     cv[usable] = np.sqrt(var[usable]) / y_hat[usable]

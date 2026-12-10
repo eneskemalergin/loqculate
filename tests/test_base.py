@@ -281,3 +281,79 @@ class TestPiecewiseWLSBootstrap:
 
         with pytest.raises(ValueError, match="n_boot_reps"):
             model.prediction_interval(np.array([1.0, 2.0]))
+
+
+class TestCVFromPositiveMeanOnly:
+    """A mean of zero or less gives no CV, so no LOQ can sit there."""
+
+    def test_empirical_cv_negative_levels_have_no_cv(self):
+        """Levels whose mean area is negative get no CV, and the LOQ is undetermined."""
+        x = np.repeat([1.0, 2.0, 4.0], 3)
+        y = np.array([-1.0, -100.0, -50.0] * 3)
+
+        model = EmpiricalCV().fit(x, y)
+
+        assert all(np.isnan(cv) for cv in model.cv_table_.values())
+        assert model.loq() == np.inf
+
+    def test_piecewise_cf_loq_is_not_placed_on_a_negative_mean(self):
+        """The bootstrap LOQ moves past grid points whose mean signal is negative."""
+        x = np.repeat([0, 0.5, 1, 2, 4, 8, 16], 3).astype(float)
+        y = 10 * x - 5 + 0.3 * np.random.default_rng(3).normal(size=x.size)
+        model = PiecewiseCF().fit(x, y)
+
+        lod, loq = model.lod(), model.loq()
+        grid, mean = model._x_grid, model._boot_summary["mean"]
+
+        assert mean[0] < 0, "pre-condition: the signal at the LOD is negative"
+        assert np.isfinite(loq) and loq > lod
+        assert mean[np.argmin(np.abs(grid - loq))] > 0
+
+
+class TestEmpiricalCVBatchPath:
+    """compute_loqs_bulk gives the same LOQ as fitting each peptide."""
+
+    def test_bulk_matches_per_peptide_on_the_demo_data(self):
+        """Every demo peptide gets the same LOQ from both paths."""
+        from pathlib import Path
+
+        from loqculate.io import read_calibration_data
+
+        demo = Path(__file__).parent.parent / "data" / "demo"
+        data = read_calibration_data(
+            str(demo / "one_protein.csv"), str(demo / "filename2samplegroup_map.csv")
+        )
+
+        bulk = EmpiricalCV.compute_loqs_bulk(data.peptide, data.concentration, data.area)
+
+        for pep in np.unique(data.peptide):
+            mask = data.peptide == pep
+            single = EmpiricalCV().fit(data.concentration[mask], data.area[mask]).loq()
+            assert bulk[str(pep)] == single, pep
+
+    def test_missing_level_does_not_break_the_window(self):
+        """A peptide not measured at one level gets the LOQ that fit() gives it."""
+        rng = np.random.default_rng(1)
+        rows = []
+        for pep, levels in (("A", [0, 1, 4, 8]), ("B", [0, 1, 2, 4, 8])):
+            for c in levels:
+                for _ in range(3):
+                    rows.append((pep, float(c), 100 * c * (1 + 0.01 * rng.normal())))
+        peps = np.array([r[0] for r in rows])
+        concs = np.array([r[1] for r in rows])
+        areas = np.array([r[2] for r in rows])
+
+        bulk = EmpiricalCV.compute_loqs_bulk(peps, concs, areas)
+
+        a = peps == "A"
+        assert bulk["A"] == EmpiricalCV().fit(concs[a], areas[a]).loq() == 1.0
+        assert bulk["B"] == 1.0
+
+    def test_window_below_one_is_rejected(self):
+        """A sliding window below 1 is refused by the model and by the batch path."""
+        with pytest.raises(ValueError, match="sliding_window"):
+            EmpiricalCV(sliding_window=0)
+        with pytest.raises(ValueError, match="sliding_window"):
+            EmpiricalCV.compute_loqs_bulk(
+                np.array(["A"] * 3), np.array([1.0, 2.0, 4.0]), np.ones(3), sliding_window=0
+            )

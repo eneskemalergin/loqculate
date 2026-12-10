@@ -560,7 +560,8 @@ def _bootstrap_lean_piecewise(
     with np.errstate(invalid="ignore"):
         mean_pred = np.nanmean(predictions, axis=0)
         std_pred = np.nanstd(predictions, axis=0, ddof=1)
-        cv_pred = np.where(mean_pred != 0, std_pred / mean_pred, np.inf)
+        # No CV from a mean of zero or less: such a grid point is never an LOQ.
+        cv_pred = np.where(mean_pred > 0, std_pred / mean_pred, np.inf)
 
     summary = {
         "mean": mean_pred,

@@ -6,7 +6,7 @@ No regression. LOD is always $\infty$ (`supports_lod()` is false). Weights are i
 
 ## Fit
 
-Observations are grouped by unique concentration. Per group, CV is Bessel-corrected std / mean (`vectorized_cv_stats`). Groups with fewer than 2 observations get `nan` CV. If every group has fewer than 2 observations, `fit()` raises `ValueError`.
+Observations are grouped by unique concentration. Per group, CV is Bessel-corrected std / mean (`vectorized_cv_stats`). Groups with fewer than 2 observations get `nan` CV, and so does a group whose mean is zero or less, so it is never the LOQ. If every group has fewer than 2 observations, `fit()` raises `ValueError`.
 
 `min_replicates` default 3: concentrations with fewer replicates emit `UserWarning` and are still used.
 
@@ -26,7 +26,7 @@ Positive concentrations only (blanks at $x=0$ are dropped).
 
 `--sliding_window` is not forwarded to this class. A CLI `cv_empirical` run uses constructor `sliding_window=3`. `--cv_thresh` is used, because `loq(cv_thresh)` reads the argument.
 
-`compute_loqs_bulk` exists on the class for a vectorized many-peptide pass. The CLI `fit` path does not call it; it constructs one `EmpiricalCV` per peptide.
+`compute_loqs_bulk` exists on the class for a vectorized many-peptide pass. It gives the same LOQ as one `EmpiricalCV` per peptide: each peptide is searched only over the levels it was measured at. A `sliding_window` below 1 raises `ValueError` there and in the constructor. The CLI `fit` path does not call it; it constructs one `EmpiricalCV` per peptide.
 
 ## What the notebook actually showed
 

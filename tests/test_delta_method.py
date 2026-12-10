@@ -383,3 +383,17 @@ def test_delta_loq_refuses_weights_other_than_the_default() -> None:
     with pytest.raises(ValueError, match="default 1/sqrt"):
         custom.loq_delta()
     assert explicit_default.loq_delta() == PiecewiseCF(n_boot_reps=0).fit(x, y).loq_delta()
+
+
+def test_delta_profile_has_no_cv_where_the_prediction_is_not_positive() -> None:
+    """Grid points whose predicted signal is zero or less get an infinite CV."""
+    x = np.repeat([0, 0.5, 1, 2, 4, 8, 16, 32], 3).astype(float)
+    y = np.maximum(-40.0, 10 * x - 60) + 0.5 * np.random.default_rng(4).normal(size=x.size)
+    cf = PiecewiseCF(n_boot_reps=0).fit(x, y)
+
+    x_grid, cv = delta_cv_profile(cf, n_grid=200)
+    y_hat = cf.predict(x_grid)
+
+    assert np.any(y_hat <= 0), "pre-condition: part of the grid predicts no signal"
+    assert np.all(np.isinf(cv[y_hat <= 0]))
+    assert cf.loq_delta() > x_grid[y_hat <= 0].max()

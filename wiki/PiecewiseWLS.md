@@ -32,4 +32,4 @@ There is no `loq_delta` and no CLI `--fast` on this model.
 
 ## Constructor defaults
 
-`init_method="legacy"`, `n_boot_reps=100`, `seed=42`, `min_noise_points=2`, `min_linear_points=1`, `sliding_window=3`, `grid_points=100`. `fit()` requires at least 3 observations.
+`init_method="legacy"`, `n_boot_reps=100`, `seed=42`, `min_noise_points=2`, `min_linear_points=1`, `sliding_window=3`, `grid_points=100`. `fit()` requires at least 3 unique concentrations.
