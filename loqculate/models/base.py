@@ -11,7 +11,7 @@ class CalibrationModel(ABC):
 
     Design notes
     ------------
-    * Follows scikit-learn-style ``fit()`` → ``predict()`` convention.
+    * Follows the scikit-learn ``fit()`` then ``predict()`` convention.
     * ``fit()`` stores raw training data as numpy arrays and returns *self*
       so calls can be chained: ``model.fit(x, y).lod()``.
     * All inputs are expected to be numpy arrays.  Convert pandas Series in
