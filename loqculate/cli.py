@@ -424,17 +424,59 @@ def build_parser() -> argparse.ArgumentParser:
     shared.add_argument(
         "filename_concentration_map", type=str, help="CSV mapping filenames to concentrations"
     )
-    shared.add_argument("--std_mult", default=DEFAULT_STD_MULT, type=float)
-    shared.add_argument("--cv_thresh", default=DEFAULT_CV_THRESH, type=float)
-    shared.add_argument("--bootreps", default=DEFAULT_BOOT_REPS, type=int)
-    shared.add_argument("--min_noise_points", default=DEFAULT_MIN_NOISE_POINTS, type=int)
-    shared.add_argument("--min_linear_points", default=DEFAULT_MIN_LINEAR_POINTS, type=int)
-    shared.add_argument("--sliding_window", default=DEFAULT_SLIDING_WINDOW, type=int)
-    shared.add_argument("--multiplier_file", type=str, default=None)
-    shared.add_argument("--output_path", default=os.getcwd(), type=str)
-    shared.add_argument("--plot", default="y", choices=["y", "n"])
+    shared.add_argument(
+        "--std_mult",
+        default=DEFAULT_STD_MULT,
+        type=float,
+        help="Noise standard deviations added to the plateau for the LOD "
+        "(piecewise models, original_wls)",
+    )
+    shared.add_argument(
+        "--cv_thresh", default=DEFAULT_CV_THRESH, type=float, help="CV threshold for the LOQ"
+    )
+    shared.add_argument(
+        "--bootreps",
+        default=DEFAULT_BOOT_REPS,
+        type=int,
+        help="Bootstrap replicates for the LOQ (piecewise models, original_wls)",
+    )
+    shared.add_argument(
+        "--min_noise_points",
+        default=DEFAULT_MIN_NOISE_POINTS,
+        type=int,
+        help="Observations needed below the knot for an LOD (piecewise models)",
+    )
+    shared.add_argument(
+        "--min_linear_points",
+        default=DEFAULT_MIN_LINEAR_POINTS,
+        type=int,
+        help="Concentration levels needed above the LOD (piecewise models)",
+    )
+    shared.add_argument(
+        "--sliding_window",
+        default=DEFAULT_SLIDING_WINDOW,
+        type=int,
+        help="Consecutive points at or below --cv_thresh that place the LOQ "
+        "(piecewise models, cv_empirical)",
+    )
+    shared.add_argument(
+        "--multiplier_file",
+        type=str,
+        default=None,
+        help="CSV with columns peptide and multiplier that scales each peptide's concentrations",
+    )
+    shared.add_argument(
+        "--output_path",
+        default=os.getcwd(),
+        type=str,
+        help="Directory for the output files, created if missing",
+    )
+    shared.add_argument(
+        "--plot", default="y", choices=["y", "n"], help="Write one figure per peptide"
+    )
     shared.add_argument(
         "--format",
+        help="Input format; auto picks it from the header line",
         default="auto",
         choices=[
             "auto",
@@ -456,11 +498,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--n_threads",
         default=_default_threads(),
         type=_worker_count,
-        help="Worker processes (-1 = all CPUs)",
+        help="Worker processes, at least 1, or -1 for all CPUs "
+        "(default: max(1, CPUs - 2), here %(default)s)",
     )
 
     p_fit = sub.add_parser(
-        "fit", parents=[shared], help="Fit a single model and write figuresofmerit.csv"
+        "fit",
+        parents=[shared],
+        help="Fit a single model and write figuresofmerit.csv",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p_fit.add_argument(
         "--model",
@@ -486,7 +532,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p_cmp = sub.add_parser(
-        "compare", parents=[shared], help="Run multiple models and generate overlay plots"
+        "compare",
+        parents=[shared],
+        help="Run multiple models and generate overlay plots",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p_cmp.add_argument(
         "--models",

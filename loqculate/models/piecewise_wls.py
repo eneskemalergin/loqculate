@@ -114,22 +114,17 @@ class PiecewiseWLS(CalibrationModel):
     Constant-area inputs (peak-to-peak zero) skip TRF and store a flat model
     (``a = 0``, both intercepts at the constant level) so LOD is infinite.
 
-    Key improvements over the original implementation
-    --------------------------------------------------
-    * ``scipy.optimize.curve_fit`` (TRF) replaces ``lmfit`` Levenberg-Marquardt.
-      Single-fit latency is comparable (~1.8 ms, 40 observations, 3 parameters);
-      TRF is preferred for its numerical robustness with parameter bounds.
-    * Parameter initialisation uses pure numpy instead of a pandas ``GroupBy``
-      (~10× faster per replicate: 0.03 ms vs 0.3 ms), but both are dwarfed by
-      the ~1.8 ms optimizer call so total per-peptide latency is comparable.
-    * Observation sigma is pre-computed once from the primary fit's weights and
-      indexed per replicate (avoids repeated ``inverse_sqrt_weights`` allocation).
-    * Bootstrap correctly cold-starts each replicate from its own resampled data,
-      preserving the full sampling distribution of parameter estimates.
-    * LOQ search uses a vectorized sliding-window (prevents false LOQs from
-      non-monotonic CV bounces).
-    * Multiprocessing: the CLI dispatches peptides across CPU cores; at scale
-      (23 k peptides, 32 cores) the full dataset runs in ~1 min.
+    Differences from the original implementation
+    --------------------------------------------
+    * ``scipy.optimize.curve_fit`` (TRF) replaces ``lmfit`` Levenberg-Marquardt,
+      with the same parameter bounds.
+    * Parameter initialisation uses NumPy instead of a pandas ``GroupBy``.
+    * Observation sigma is computed once from the primary fit's weights and
+      indexed per replicate.
+    * Each bootstrap replicate cold-starts from its own resampled data, so the
+      replicates sample the full variability of the parameter estimates.
+    * The LOQ uses the sliding-window rule (``find_loq_threshold``), so a CV
+      that dips below the threshold at a single grid point is not an LOQ.
 
     Parameters
     ----------
@@ -141,8 +136,8 @@ class PiecewiseWLS(CalibrationModel):
     seed:
         Seed forwarded to the bootstrap engine.
     min_noise_points:
-        Minimum unique concentration levels below the intersection needed to
-        trust the LOD.
+        Minimum observations (not concentration levels) below the intersection
+        needed to trust the LOD.
     min_linear_points:
         Minimum unique concentration levels above the LOD needed to trust it.
     sliding_window:

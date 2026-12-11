@@ -27,7 +27,7 @@ Each model uses only some flags ([CLI reference](CLI-Reference), Shared flags). 
 
 Runs without a map entry are left out, and stderr lists them (`runs in the data have no entry in the concentration map`). Check the case and the extension of the names in the map. A multiplier file also leaves out peptides it does not list, and says how many. Join rules: [Input formats](Input-Formats).
 
-## `WARNING: Use DIA-NN diann_report.tsv instead of pr_matrix`
+## `WARNING: Use DIA-NN diann_report.tsv instead of pr_matrix!`
 
 Header had `Stripped.Sequence` without `Precursor.Quantity`. Detection chose `diann_matrix`.
 

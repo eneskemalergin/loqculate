@@ -7,11 +7,18 @@ from loqculate import (
     CalibrationData,
     EmpiricalCV,
     MODEL_REGISTRY,
+    OriginalCV,
+    OriginalWLS,
     PiecewiseCF,
     PiecewiseWLS,
     read_calibration_data,
     __version__,
 )
+```
+
+`OriginalWLS` and `OriginalCV` are also importable from `loqculate.compat`.
+
+```python
 from loqculate.compat import OriginalCV, OriginalWLS
 ```
 

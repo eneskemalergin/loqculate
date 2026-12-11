@@ -1,9 +1,11 @@
 """Closed-form piecewise WLS model using discrete knot search.
 
 Implements the same statistical model as :class:`PiecewiseWLS`
-(y = max(c, a*x + b), weights 1/sqrt(x)) but replaces the TRF optimizer
-with an exhaustive discrete knot search followed by analytical refinement.
-The solver is deterministic and cannot be trapped in local minima.
+(y = max(c, a*x + b), observation weights 1/sqrt(x) with a cap) but replaces
+the TRF optimizer with an exhaustive discrete knot search followed by
+analytical refinement.  The search is deterministic and needs no starting
+point; because the constraints are applied in turn, the result is not always
+the constrained minimum (see :mod:`loqculate.utils.knot_search`).
 """
 
 from __future__ import annotations
@@ -35,7 +37,9 @@ class PiecewiseCF(CalibrationModel):
     """Closed-form piecewise WLS model using discrete knot search.
 
     Default model as of v0.3.0.  Implements ``y = max(c, a*x + b)`` with
-    precision weights ``W_i = 1/x_i``.  The partition boundary (knot) is
+    observation weights ``w_i = 1/sqrt(x_i)``, capped at
+    ``DEFAULT_WEIGHT_CAP`` (``inverse_sqrt_weights``), and precision weights
+    ``W_i = w_i**2``, which equal ``1/x_i`` wherever the cap does not bind.  The partition boundary (knot) is
     selected by exhaustive search over all interior unique x values, picking
     the one with the lowest total weighted RSS after the constraints are
     applied in turn (see :mod:`loqculate.utils.knot_search`).  There

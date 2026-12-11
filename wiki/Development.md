@@ -10,7 +10,7 @@ uv run ruff check loqculate/ tests/
 uv run ruff format --check loqculate/ tests/
 ```
 
-CI runs those checks on Linux, macOS, and Windows.
+CI runs ruff on Linux, and pytest on Linux, macOS, and Windows, on x64 and arm64.
 
 ## Layout
 

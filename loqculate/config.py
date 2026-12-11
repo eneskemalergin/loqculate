@@ -16,7 +16,7 @@ DEFAULT_MIN_NOISE_POINTS = 2  # minimum calibration points below LOD
 DEFAULT_MIN_LINEAR_POINTS = 1  # minimum calibration points above LOD
 DEFAULT_WEIGHT_CAP = 1000  # max value for WLS weight 1/sqrt(x)
 DEFAULT_SLIDING_WINDOW = 3  # consecutive points that must stay below CV threshold
-DEFAULT_KINK_GUARD_FACTOR = 2  # kink band width in units of min calibration spacing
+DEFAULT_KINK_GUARD_FACTOR = 2  # kink band half-width, in units of the smallest calibration spacing
 DEFAULT_CHUNK_SIZE = 100  # peptides per multiprocessing batch
 DEFAULT_MODEL = "piecewise_cf"  # default model for the fit sub-command
 

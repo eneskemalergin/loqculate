@@ -234,3 +234,21 @@ def test_fit_help_mentions_fast_without_fda_ema() -> None:
     assert "fall back to bootstrap once" in help_text
     assert "FDA" not in help_text
     assert "EMA" not in help_text
+
+
+@pytest.mark.parametrize("command", ["fit", "compare"])
+def test_every_option_has_help_and_shows_its_default(command) -> None:
+    """Each subcommand explains every option and prints its default."""
+    import argparse
+
+    parser = build_parser()
+    subparsers = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    sub = subparsers.choices[command]
+    missing = [a.dest for a in sub._actions if a.dest != "help" and not a.help]
+    assert missing == []
+
+    text = " ".join(sub.format_help().split())
+    assert (
+        "Bootstrap replicates for the LOQ (piecewise models, original_wls) (default: 100)" in text
+    )
+    assert "(default: max(1, CPUs - 2), here" in text

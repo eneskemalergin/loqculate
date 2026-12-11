@@ -10,20 +10,20 @@ loqculate compare --help
 
 ## Shared flags (parsed for both commands)
 
-| Flag                  | Default         | Used by                   |
-| --------------------- | --------------- | ------------------------- |
-| `--std_mult`          | `2`             | piecewise, `original_wls` |
-| `--cv_thresh`         | `0.20`          | every model               |
-| `--bootreps`          | `100`           | piecewise, `original_wls` |
-| `--min_noise_points`  | `2`             | piecewise                 |
-| `--min_linear_points` | `1`             | piecewise                 |
-| `--sliding_window`    | `3`             | piecewise, `cv_empirical` |
-| `--multiplier_file`   | unset           | every model               |
-| `--output_path`       | cwd             | both commands             |
-| `--plot`              | `y`             | both commands             |
-| `--format`            | `auto`          | both commands             |
-| `--chunk_size`        | `100`           | `fit`                     |
-| `--n_threads`         | `cpu_count - 2` | `fit`                     |
+| Flag                  | Default            | Used by                   |
+| --------------------- | ------------------ | ------------------------- |
+| `--std_mult`          | `2`                | piecewise, `original_wls` |
+| `--cv_thresh`         | `0.20`             | every model               |
+| `--bootreps`          | `100`              | piecewise, `original_wls` |
+| `--min_noise_points`  | `2`                | piecewise                 |
+| `--min_linear_points` | `1`                | piecewise                 |
+| `--sliding_window`    | `3`                | piecewise, `cv_empirical` |
+| `--multiplier_file`   | unset              | every model               |
+| `--output_path`       | cwd                | both commands             |
+| `--plot`              | `y`                | both commands             |
+| `--format`            | `auto`             | both commands             |
+| `--chunk_size`        | `100`              | `fit`                     |
+| `--n_threads`         | `max(1, CPUs - 2)` | `fit`                     |
 
 - "piecewise" is `piecewise_cf` and `piecewise_wls`. [OriginalWLS](OriginalWLS) takes `--std_mult`, `--cv_thresh`, and `--bootreps` in its constructor, [OriginalCV](OriginalCV) takes `--cv_thresh`, and [EmpiricalCV](EmpiricalCV) takes `--sliding_window`.
 - A flag set to a value other than its default that a chosen model does not use prints a warning naming the model. `compare` warns the same way about `--n_threads` and `--chunk_size`, since it runs in one process.

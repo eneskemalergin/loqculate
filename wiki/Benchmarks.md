@@ -1,6 +1,6 @@
 # Benchmarks
 
-Reproduce from `benchmarks/`. Scratch JSON in a local directory is not a published number. I will not quote a speedup that I cannot name a harness for. Scripts that import `old/calculate-loq.py` need `uv sync --extra legacy` (`lmfit`).
+Reproduce from `benchmarks/`. Each script prints its results, and `--save PATH` also writes them as JSON to a path you choose. A saved JSON file on one machine is not a published number. I will not quote a speedup that I cannot name a harness for. Scripts that import `old/calculate-loq.py` need `uv sync --extra legacy` (`lmfit`).
 
 ## What each script measures
 
@@ -12,11 +12,11 @@ Reproduce from `benchmarks/`. Scratch JSON in a local directory is not a publish
 
 `comparison_report.ipynb` is a frozen report for OriginalWLS, OriginalCV, PiecewiseWLS, and EmpiricalCV. It does not include PiecewiseCF.
 
-Machine notes in older text assumed an AMD Ryzen 9 3950X. Re-runs on another host will differ.
+Timings depend on the machine and its load; a re-run elsewhere will differ.
 
 ## Numbers I am willing to attach to a file
 
-v0.3.0 CHANGELOG, from `bench_knot_vs_curvefit.py` / `bench_vectorized_boot.py` on that machine: full pipeline (vectorized CF vs WLS, `n_boot=200`) recorded as 15.8x; single-fit median 2.7x (range 1.3-6.3x on 27 peptides); vectorized vs loop bootstrap 6.8x at 500 replicates. Those are changelog records, not constants of the algorithm.
+v0.3.0 CHANGELOG, from `bench_knot_vs_curvefit.py` / `bench_vectorized_boot.py` when 0.3.0 was released: full pipeline (vectorized CF vs WLS, `n_boot=200`) recorded as 15.8x; single-fit median 2.7x (range 1.3-6.3x on 27 peptides); vectorized vs loop bootstrap 6.8x at 500 replicates. Those are changelog records, not constants of the algorithm.
 
 v0.4.0 CHANGELOG, `bench_delta_vs_boot.py`, demo 27 peptides, $B=200$, seed 42: LOQ-only medians about $32\,\mathrm{ms}$ bootstrap vs $0.16\,\mathrm{ms}$ delta; full `fit`+LOQ about $34\,\mathrm{ms}$ vs $1.0\,\mathrm{ms}$. That is a vectorized grid, not a closed-form confidence interval.
 

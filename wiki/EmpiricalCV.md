@@ -30,7 +30,7 @@ The CLI builds the model with `--sliding_window`, and `loq(cv_thresh)` reads `--
 
 ## What the notebook actually showed
 
-`comparison_report.ipynb` compared EmpiricalCV and PiecewiseWLS (not PiecewiseCF). Findings recorded there, not a universal ranking:
+`comparison_report.ipynb`, as of v0.4.0 (its last change), compared EmpiricalCV and PiecewiseWLS (not PiecewiseCF). Findings recorded there, not a universal ranking:
 
 - EmpiricalCV FDR on null curves depended strongly on replicate count. At `cv_thresh=0.20`, window 3, FDR was high at $n=2$ (the notebook prints 49% in that panel) and reached 0% at $n \ge 10$ in that experiment.
 - PiecewiseWLS with window 3 already had FDR $< 1\%$ at $n=2$ in the same notebook.
