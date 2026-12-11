@@ -10,7 +10,7 @@ uv run ruff check loqculate/ tests/
 uv run ruff format --check loqculate/ tests/
 ```
 
-CI runs ruff on Linux, and pytest on Linux, macOS, and Windows, on x64 and arm64.
+CI runs ruff on Linux, and pytest on Linux, macOS, and Windows, on x64 and arm64. It also builds the wheel and the sdist and runs the installed `loqculate` on `data/demo/`, checks that every version string agrees and that `CHANGELOG.md` has a section for that version (`python3 .github/scripts/check_release_metadata.py`), and runs the tests on the lowest dependency versions `pyproject.toml` allows.
 
 ## Layout
 

@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -37,7 +37,7 @@ jobs:
           cache-suffix: lint-3.12
 
       - name: Install
-        run: uv sync --frozen --dev
+        run: uv sync --locked --dev
 
       - name: Ruff
         run: |
@@ -86,7 +86,7 @@ jobs:
             coverage: "false"
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -97,7 +97,7 @@ jobs:
           cache-suffix: ${{ matrix.os }}-${{ matrix.python-version }}
 
       - name: Install
-        run: uv sync --frozen --dev
+        run: uv sync --locked --dev
 
       - name: Run tests
         env:
@@ -106,10 +106,70 @@ jobs:
           uv run pytest tests/ -q
           ${{ matrix.coverage == 'true' && format('--cov=loqculate --cov-report=term-missing') || '' }}
 
+  metadata:
+    name: Release metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Versions agree and CHANGELOG.md is ready
+        run: python3 .github/scripts/check_release_metadata.py
+
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-suffix: package-3.12
+
+      - name: Build the wheel and the sdist
+        run: uv build --out-dir "$RUNNER_TEMP/dist"
+
+      - name: Install the wheel into a clean environment and run it
+        run: |
+          mkdir "$RUNNER_TEMP/wheel-check"
+          bash .github/scripts/check_wheel.sh "$RUNNER_TEMP/dist" "$RUNNER_TEMP/wheel-check"
+
+  lowest:
+    name: Lowest dependency versions / Py3.10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.10"
+          enable-cache: true
+          cache-suffix: lowest-3.10
+
+      - name: Install the lowest versions pyproject.toml allows
+        run: |
+          uv venv "$RUNNER_TEMP/lowest" --python 3.10
+          uv pip install --python "$RUNNER_TEMP/lowest" --resolution lowest-direct -e . "pytest>=8.0"
+
+      - name: Run tests
+        env:
+          MPLBACKEND: Agg
+        run: '"$RUNNER_TEMP/lowest/bin/python" -m pytest tests/ -q'
+
   ci-ok:
     name: CI OK
     if: always()
-    needs: [lint, test]
+    needs: [lint, test, metadata, package, lowest]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -117,5 +177,11 @@ jobs:
         run: |
           echo "lint=${{ needs.lint.result }}"
           echo "test=${{ needs.test.result }}"
+          echo "metadata=${{ needs.metadata.result }}"
+          echo "package=${{ needs.package.result }}"
+          echo "lowest=${{ needs.lowest.result }}"
           test "${{ needs.lint.result }}" = "success"
           test "${{ needs.test.result }}" = "success"
+          test "${{ needs.metadata.result }}" = "success"
+          test "${{ needs.package.result }}" = "success"
+          test "${{ needs.lowest.result }}" = "success"
