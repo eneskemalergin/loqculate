@@ -52,7 +52,7 @@ class EmpiricalCV(CalibrationModel):
         self.replicate_counts_: dict[float, int] = {}
 
     # ------------------------------------------------------------------
-    # fit (vectorized — no Python per-concentration loop)
+    # fit (vectorized, no Python loop over concentrations)
     # ------------------------------------------------------------------
 
     def fit(
@@ -66,12 +66,12 @@ class EmpiricalCV(CalibrationModel):
         Parameters
         ----------
         x:
-            Concentration values (repetitions allowed — one entry per
+            Concentration values (repetitions allowed: one entry per
             measurement, mirroring the melted input format).
         y:
             Signal areas, same length as *x*.
         weights:
-            Ignored — this model does not use weights.
+            Ignored; this model does not use weights.
         """
         x = np.asarray(x, dtype=float)
         y = np.asarray(y, dtype=float)
@@ -87,13 +87,13 @@ class EmpiricalCV(CalibrationModel):
         # A level whose mean is zero or less has no CV, so it is never the LOQ.
         cvs = np.where(means > 0, cvs, np.nan)
 
-        # Pre-check: if NO concentration has ≥2 replicates, CV is entirely
+        # Pre-check: if no concentration has 2 or more replicates, CV is entirely
         # uncomputable.
         if np.all(counts < 2):
             raise ValueError(
-                f"EmpiricalCV requires ≥2 observations per concentration to compute CV. "
+                f"EmpiricalCV requires at least 2 observations per concentration to compute CV. "
                 f"All {len(unique_concs)} concentration level(s) have exactly 1 replicate. "
-                f"Provide data with ≥2 replicates per concentration."
+                f"Provide data with at least 2 replicates per concentration."
             )
 
         # Emit warnings for low-replicate concentrations
@@ -140,7 +140,7 @@ class EmpiricalCV(CalibrationModel):
     # ------------------------------------------------------------------
 
     def lod(self, std_mult: float = 2.0) -> float:
-        """EmpiricalCV cannot determine LOD — always returns ``np.inf``."""
+        """EmpiricalCV cannot determine an LOD; it always returns ``np.inf``."""
         return np.inf
 
     def supports_lod(self) -> bool:
@@ -182,7 +182,7 @@ class EmpiricalCV(CalibrationModel):
         }
 
     # ------------------------------------------------------------------
-    # Bulk batch classmethod — processes ALL peptides in one pass
+    # Bulk batch classmethod: processes all peptides in one pass
     # ------------------------------------------------------------------
 
     @classmethod
@@ -197,7 +197,7 @@ class EmpiricalCV(CalibrationModel):
     ) -> Dict[str, float]:
         """Compute LOQs for many peptides in a single vectorized pass.
 
-        This is the fast path for batch processing — avoids per-peptide
+        This is the fast path for batch processing.  It avoids per-peptide
         object creation, multiprocessing pickle overhead, and Python loops.
         Uses numpy ``bincount`` for all groupby operations, matching the
         speed of the pandas-groupby approach in ``loq_by_cv.py``.

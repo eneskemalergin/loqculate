@@ -41,7 +41,7 @@ Run from the repository root::
 
     python benchmarks/bench_n_replicates.py                 # defaults (~5 min)
     python benchmarks/bench_n_replicates.py --quick         # smoke test (~1 min)
-    python benchmarks/bench_n_replicates.py --save tmp/results/bench_n_replicates.json
+    python benchmarks/bench_n_replicates.py --save results/bench_n_replicates.json
 """
 from __future__ import annotations
 

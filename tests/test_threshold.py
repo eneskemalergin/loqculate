@@ -8,7 +8,7 @@ from loqculate.utils.threshold import find_loq_threshold
 
 class TestFindLoqThreshold:
     def test_happy_path(self):
-        """Monotonically decreasing CVs → LOQ at the first point below threshold."""
+        """Monotonically decreasing CVs put the LOQ at the first point below the threshold."""
         x = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
         cv = np.array([0.30, 0.25, 0.18, 0.12, 0.10])
         loq = find_loq_threshold(x, cv, cv_thresh=0.2, window=3)
@@ -49,7 +49,7 @@ class TestFindLoqThreshold:
         assert find_loq_threshold(x, cv, cv_thresh=0.2, window=2) == np.inf
 
     def test_sparse_window_scaling(self):
-        """Window larger than grid → dynamically capped to grid length."""
+        """A window larger than the grid is capped to the grid length."""
         x = np.array([1.0, 2.0])
         cv = np.array([0.10, 0.10])
         loq = find_loq_threshold(x, cv, cv_thresh=0.2, window=10)

@@ -1,19 +1,22 @@
-"""gen_comparison_plots.py — Side-by-side calibration plots: original (lmfit L-M) vs loqculate (scipy TRF).
+"""gen_comparison_plots.py: side-by-side calibration plots, original (lmfit L-M) vs loqculate (SciPy TRF).
 
 For every peptide in the demo dataset (27 peptides from PMA1_YEAST) this
-script produces three PNGs per peptide:
+script writes three PNGs to the output directory (``--out``; by default the
+repository's untracked comparison_plots directory):
 
-    tmp/comparison_plots/
-    ├── DDTAQTVSEAR_orig.png          ← original build_plots (lmfit L-M, window=1)
-    ├── DDTAQTVSEAR_new.png           ← loqculate plot_calibration (TRF, window=3)
-    ├── DDTAQTVSEAR_comparison.png  ← loqculate overlay: PiecewiseWLS + EmpiricalCV
-    ├── GEGFMVVTATGDNTFVGR_orig.png
+    DDTAQTVSEAR_orig.png          original build_plots (lmfit L-M, window=1)
+    DDTAQTVSEAR_new.png           loqculate plot_calibration (TRF, window=3)
+    DDTAQTVSEAR_comparison.png    loqculate overlay: PiecewiseWLS + EmpiricalCV
+    GEGFMVVTATGDNTFVGR_orig.png
     ...
+
+File names come from the peptide IDs through loqculate's file-name rule, so
+characters that are not valid in a file name become ``_``.
 
 Usage
 -----
     python benchmarks/gen_comparison_plots.py
-    python benchmarks/gen_comparison_plots.py --bootreps 50 --out tmp/my_plots
+    python benchmarks/gen_comparison_plots.py --bootreps 50 --out my_plots
     python benchmarks/gen_comparison_plots.py --peptide DDTAQTVSEAR  # single pep
 """
 from __future__ import annotations
@@ -39,6 +42,7 @@ from loqculate.io.readers import read_calibration_data
 from loqculate.models.piecewise_wls import PiecewiseWLS
 from loqculate.models.cv_empirical import EmpiricalCV
 from loqculate.plotting.calibration import plot_calibration
+from loqculate.plotting._files import figure_path
 from loqculate.plotting.comparison import plot_model_comparison
 
 
@@ -75,7 +79,7 @@ def _original_plots(orig, peptides, df, bootreps, std_mult, cv_thresh, out_orig)
     # original saves its own plots named "{peptide}.png" — rename to *_orig.png
     for pep in peptides:
         src = out_orig / f"{pep}.png"
-        dst = out_orig.parent / f"{pep}_orig.png"
+        dst = figure_path(out_orig.parent, pep, "_orig")
         if src.exists():
             src.rename(dst)
 
@@ -113,7 +117,7 @@ def _loqculate_plots(peptides, data, bootreps, std_mult, cv_thresh, out_dir, sli
         plot_calibration(
             pw, x, y,
             peptide_name=pep,
-            output_path=out_dir / f"{pep}_new.png",
+            output_path=figure_path(out_dir, pep, "_new"),
             std_mult=std_mult,
             cv_thresh=cv_thresh,
         )
@@ -125,7 +129,7 @@ def _loqculate_plots(peptides, data, bootreps, std_mult, cv_thresh, out_dir, sli
         plot_model_comparison(
             models, x, y,
             peptide_name=pep,
-            output_path=out_dir / f"{pep}_comparison.png",
+            output_path=out_dir,
             std_mult=std_mult,
             cv_thresh=cv_thresh,
         )

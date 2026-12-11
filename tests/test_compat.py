@@ -1,4 +1,4 @@
-"""Tests for loqculate.compat — OriginalWLS and OriginalCV.
+"""Tests for loqculate.compat: OriginalWLS and OriginalCV.
 
 Structure:
   * Interface/ABC compliance for both classes
@@ -253,7 +253,7 @@ class TestOriginalWLSSynthetic:
         m_strict = OriginalWLS(cv_thresh=0.05, n_boot=30).fit(x, y)
         loose_loq = m_loose.loq()
         strict_loq = m_strict.loq()
-        # strict threshold → LOQ can only be >= loose threshold LOQ (or inf)
+        # a stricter threshold can only give an LOQ >= the looser one's (or inf)
         if math.isfinite(loose_loq) and math.isfinite(strict_loq):
             assert strict_loq >= loose_loq - 1e-9
 
@@ -266,7 +266,7 @@ class TestOriginalWLSSynthetic:
             OriginalWLS().fit(np.full(5, 1.0), np.ones(5))
 
     def test_deterministic_lod(self):
-        """LOD is deterministic — two fits on the same data give identical LODs."""
+        """LOD is deterministic: two fits on the same data give identical LODs."""
         x, y = _make_simple_curve()
         # LOD is computed before the bootstrap; fitting twice yields the same value.
         lod1 = OriginalWLS(n_boot=10).fit(x, y)._lod_val
@@ -286,7 +286,7 @@ class TestOriginalCVSynthetic:
         assert OriginalCV(cv_thresh=below).fit(x, y).loq() == 0.1
 
     def test_all_high_cv_gives_inf(self):
-        """All CVs above threshold → LOQ = inf."""
+        """All CVs above the threshold give LOQ = inf."""
         rng = np.random.default_rng(0)
         xs, ys = [], []
         for c in [0.01, 0.1, 1.0]:
@@ -313,7 +313,7 @@ class TestOriginalCVSynthetic:
         assert m.loq() == 0.01, "LOQ must be the first positive concentration, not the blank (0)"
 
     def test_loq_is_min_good_concentration(self):
-        """All positive concentrations have CV <= threshold → LOQ = min positive conc."""
+        """All positive concentrations have CV <= threshold, so LOQ = min positive conc."""
         rng = np.random.default_rng(3)
         concs = [0.01, 0.05, 0.1, 0.5]
         xs, ys = [], []

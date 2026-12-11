@@ -51,7 +51,7 @@ Run from the repository root::
 
     python benchmarks/bench_window_rules.py             # defaults (~4–6 min)
     python benchmarks/bench_window_rules.py --quick     # fast smoke test (~1 min)
-    python benchmarks/bench_window_rules.py --save tmp/results/bench_window_rules.json
+    python benchmarks/bench_window_rules.py --save results/bench_window_rules.json
 
 Options
 -------

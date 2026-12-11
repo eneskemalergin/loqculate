@@ -25,7 +25,7 @@ class CurveSimulator:
     -----------
     Heteroscedastic Gaussian: ``sigma_i = signal_i * cv``.
     This is structurally simple and sufficient for crash/interface testing.
-    It is **not** statistically calibrated to real instrument data — see the
+    It is **not** statistically calibrated to real instrument data; see the
     plan for a note on this honest limitation.
 
     Parameters

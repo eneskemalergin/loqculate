@@ -29,7 +29,7 @@ Category glossary
 Run from the repository root::
 
     python benchmarks/bench_empirical.py
-    python benchmarks/bench_empirical.py --save tmp/results/bench_empirical.json
+    python benchmarks/bench_empirical.py --save results/bench_empirical.json
 
 Options
 -------

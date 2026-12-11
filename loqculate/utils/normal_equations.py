@@ -1,4 +1,4 @@
-"""2×2 WLS normal equations solver.
+"""2x2 WLS normal equations solver.
 
 Three pure functions with no state. All operate on precision weights
 W_i = w_i^2, where w_i are the observation weights (e.g. 1/sqrt(x_i)).
@@ -31,9 +31,9 @@ def weighted_mean(
     Returns
     -------
     mean : float
-        Weighted mean Σ(W_i * y_i) / Σ W_i.
+        Weighted mean sum(W_i * y_i) / sum(W_i).
     rss : float
-        Weighted residual sum of squares Σ W_i * (y_i - mean)^2.
+        Weighted residual sum of squares sum(W_i * (y_i - mean)^2).
     """
     if len(y) == 0:
         return np.nan, 0.0
@@ -46,7 +46,7 @@ def weighted_mean(
 
 
 # ---------------------------------------------------------------------------
-# Linear-segment fit: 2×2 normal equations
+# Linear-segment fit: 2x2 normal equations
 # ---------------------------------------------------------------------------
 
 
@@ -67,7 +67,7 @@ def solve_2x2_wls(
     y: np.ndarray,
     W: np.ndarray,
 ) -> tuple[float, float, float]:
-    """Fit y = a*x + b by WLS via 2×2 normal equations.
+    """Fit y = a*x + b by WLS via 2x2 normal equations.
 
     Parameters
     ----------
@@ -83,7 +83,7 @@ def solve_2x2_wls(
     slope : float
     intercept : float
     rss : float
-        Weighted residual sum of squares Σ W_i * (y_i - slope*x_i - intercept)^2.
+        Weighted residual sum of squares sum(W_i * (y_i - slope*x_i - intercept)^2).
 
     Notes
     -----

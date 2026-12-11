@@ -70,7 +70,7 @@ class TestSolve2x2Wls:
         assert rss == pytest.approx(0.0, abs=1e-12)
 
     def test_matches_lstsq(self):
-        """H1: normal equations must match np.linalg.lstsq within 1e-12."""
+        """The normal equations match np.linalg.lstsq within 1e-12."""
         rng = np.random.default_rng(0)
         x = np.array([1.0, 2.0, 4.0, 8.0, 16.0])
         w_obs = 1.0 / (np.sqrt(x) + 1e-12)  # observation weights

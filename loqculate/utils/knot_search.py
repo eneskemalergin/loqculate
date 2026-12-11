@@ -44,17 +44,17 @@ def _fit_and_constrain(
     C = (x <= k).astype(np.float64)  # 1 for noise, 0 for linear
     L = 1.0 - C
 
-    # ── Noise segment ──────────────────────────────────────────────────────
+    # Noise segment
     sum_WC = float(np.sum(W * C))
     if sum_WC > 0:
         c = float(np.sum(W * y * C) / sum_WC)
     elif C.any():
         c = float(np.mean(y[C > 0]))  # all-zero weights edge case
     else:
-        c = -np.inf  # empty noise segment; clamp c ≥ intercept fires below
+        c = -np.inf  # empty noise segment; clamp c >= intercept fires below
     rss_noise = float(np.sum(W * C * (y - c) ** 2)) if np.isfinite(c) else 0.0
 
-    # ── Linear segment ─────────────────────────────────────────────────────
+    # Linear segment
     sum_WL = float(np.sum(W * L))
     if not L.any():
         # All observations are in the noise segment; degenerate partition.
@@ -113,12 +113,12 @@ def find_knot(
 ) -> KnotResult:
     """Find the optimal partition knot by discrete search with analytical refinement.
 
-    Phase 1 — discrete search: evaluates ``unique(x)[1:-1]`` as candidate
+    Phase 1, discrete search: evaluates ``unique(x)[1:-1]`` as candidate
     partition boundaries. Applies constraint enforcement after each fit.
     Selects the candidate with the lowest total weighted RSS. Ties go to the
     lowest-x candidate.
 
-    Phase 2 — analytical refinement: using the best candidate parameters
+    Phase 2, analytical refinement: using the best candidate parameters
     ``(a, b, c)``, compute the analytical join point ``x_join = (c - b) / a``
     and refit both segments with the full observation set partitioned at
     ``x_join`` instead of at the discrete candidate boundary. This collapses
@@ -271,7 +271,7 @@ def find_knot_batch(
         # Linear: batch solver
         slopes, intercepts, rss_lin = solve_2x2_wls_batch(x_lin, Y_lin, W_lin)
 
-        # Constraint 1: negative slope → horizontal line at the weighted mean
+        # Constraint 1: negative slope -> horizontal line at the weighted mean
         neg_mask = slopes < 0
         if np.any(neg_mask):
             sum_W_lin = np.sum(W_lin)
@@ -284,7 +284,7 @@ def find_knot_batch(
             lin_resid = Y_lin[neg_mask] - lin_means[:, None]
             rss_lin[neg_mask] = np.sum(W_lin * lin_resid**2, axis=1)
 
-        # Constraint 2: noise floor below linear intercept → clamp, recompute
+        # Constraint 2: noise floor below linear intercept -> clamp, recompute
         clamp_mask = c_arr < intercepts
         if np.any(clamp_mask):
             c_arr[clamp_mask] = intercepts[clamp_mask]
@@ -317,6 +317,6 @@ def find_knot_batch(
         best_intercepts[i] = intercept_r
         best_noise_intercepts[i] = c_r
         best_knot_xs[i] = x_join_i
-        # rss_values not updated — used only for candidate selection, already done
+        # rss_values is not updated: it serves only candidate selection, which is done
 
     return best_slopes, best_intercepts, best_noise_intercepts, best_knot_xs, best_rss

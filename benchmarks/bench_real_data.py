@@ -68,7 +68,7 @@ def _parse_args():
     p.add_argument('--loq_tol', type=float, default=0.50,
                    help='Relative tolerance for LOQ "agree" classification (default: 0.50 = 50%%)')
     p.add_argument('--save', type=str, default=None, metavar='PATH',
-                   help='Write JSON results to PATH (e.g. tmp/results/bench_real_data.json)')
+                   help='Write JSON results to PATH (e.g. results/bench_real_data.json)')
     p.add_argument('--n_reps', type=int, default=5,
                    help='Timing repetitions per implementation for CI estimation (default: 5)')
     return p.parse_args()

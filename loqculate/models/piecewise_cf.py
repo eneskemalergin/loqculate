@@ -419,11 +419,11 @@ def _bootstrap_vectorized_cf(
 
     Both paths draw identical index arrays via::
 
-        SeedSequence(seed).spawn(n_reps)[i] → default_rng(cs).choice(n, n, replace=True)
+        SeedSequence(seed).spawn(n_reps)[i] -> default_rng(cs).choice(n, n, replace=True)
 
     Each replicate resamples ``(x, y, W)`` jointly (standard nonparametric
     bootstrap - same observation-level pairs). Candidate ``k`` is only
-    evaluated for replicate ``i`` when ``k ∈ unique(X_mat[i])`` and ``k`` is
+    evaluated for replicate ``i`` when ``k in unique(X_mat[i])`` and ``k`` is
     an interior point of that resample (not the per-rep min or max), exactly
     mirroring ``find_knot(xb)``'s ``unique(xb)[1:-1]`` candidate set.
 
@@ -436,14 +436,14 @@ def _bootstrap_vectorized_cf(
 
     **Memory guard**
 
-    The working set is proportional to ``n_reps × n``. When a single
+    The working set is proportional to ``n_reps * n``. When a single
     ``float64`` replica matrix exceeds ``VECTORIZED_BOOTSTRAP_MEMORY_LIMIT_MB``
     the function falls back to the loop path and emits a :pyexc:`ResourceWarning`.
 
     Parameters
     ----------
     x, y, W:
-        Full dataset (precision weights ``W = w²``).
+        Full dataset (precision weights ``W = w**2``).
     x_grid:
         Concentration grid at which bootstrap predictions are evaluated.
     n_reps:
@@ -471,7 +471,7 @@ def _bootstrap_vectorized_cf(
 
     # Estimated peak working set: ~12 matrices of shape (n_reps, n).
     # The guard fires when ONE such matrix exceeds the configured limit,
-    # ensuring total working set stays within ~12× the limit.
+    # ensuring total working set stays within about 12 times the limit.
     limit_bytes = VECTORIZED_BOOTSTRAP_MEMORY_LIMIT_MB * 1024 * 1024
     if n_reps * n * 8 > limit_bytes:
         warnings.warn(
@@ -494,7 +494,7 @@ def _bootstrap_vectorized_cf(
         }
         return np.full((n_reps, n_grid), np.nan), summary
 
-    # SeedSequence(seed).spawn(n_reps)[i] → default_rng(cs).choice(n, n)
+    # SeedSequence(seed).spawn(n_reps)[i] -> default_rng(cs).choice(n, n)
     # mirrors _bootstrap_loop_cf exactly, so X_matrix[i] = x[idx_i],
     # Y_matrix[i] = y[idx_i], W_matrix[i] = W[idx_i] - full paired resample.
     ss = np.random.SeedSequence(seed)
@@ -510,7 +510,7 @@ def _bootstrap_vectorized_cf(
     X2_mat = X_mat**2  # (n_reps, n) - precomputed once
 
     # Candidates are drawn from the ORIGINAL unique(x)[1:-1], but a candidate
-    # k is only eligible for replicate i if k ∈ unique(X_mat[i]) - matching
+    # k is only eligible for replicate i if k is in unique(X_mat[i]), matching
     # the loop path's find_knot(xb) which uses unique(xb)[1:-1].  When a
     # bootstrap resample drops a concentration level, the missing k would
     # partition the resampled data differently from any present candidate,
@@ -532,9 +532,9 @@ def _bootstrap_vectorized_cf(
 
     for k in candidates:
         # k is a valid interior candidate for rep i iff:
-        #   1. k ∈ unique(xb_i)  - k appears in the resample
-        #   2. k ≠ min(xb_i)     - k is not the per-rep minimum
-        #   3. k ≠ max(xb_i)     - k is not the per-rep maximum
+        #   1. k in unique(xb_i)  - k appears in the resample
+        #   2. k != min(xb_i)    - k is not the per-rep minimum
+        #   3. k != max(xb_i)    - k is not the per-rep maximum
         # Conditions 2 & 3 match unique(xb)[1:-1] which strips first/last.
         # X_mat / x values are exact float64 copies so == is bit-exact.
         rep_has_k = np.any(X_mat == k, axis=1)  # (n_reps,) bool
@@ -624,7 +624,7 @@ def _bootstrap_vectorized_cf(
     # Reps where best_rss is still inf had fewer than 3 unique x values in
     # their resample (no interior candidates) - set their predictions to NaN
     # so they are excluded from nanmean/nanstd, matching the loop path's
-    # try/except → predictions[i] = NaN handling.
+    # try/except -> predictions[i] = NaN handling.
     no_winner = ~np.isfinite(best_rss)  # (n_reps,)
 
     linear = best_a[:, None] * x_grid[None, :] + best_b[:, None]

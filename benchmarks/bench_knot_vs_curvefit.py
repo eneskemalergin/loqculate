@@ -1,4 +1,4 @@
-"""bench_knot_vs_curvefit.py — Comprehensive C6 benchmark: PiecewiseCF vs PiecewiseWLS.
+"""bench_knot_vs_curvefit.py: PiecewiseCF against PiecewiseWLS.
 
 Examines the closed-form knot search (PiecewiseCF) against the TRF optimizer
 (PiecewiseWLS) from five orthogonal perspectives:
@@ -7,10 +7,10 @@ Examines the closed-form knot search (PiecewiseCF) against the TRF optimizer
   Exp 2 — SPEED: full-pipeline timing (fit + bootstrap + loq), varying boot reps.
   Exp 3 — CORRECTNESS: LOD/LOQ comparison, partition agreement, RSS audit.
   Exp 4 — ROBUSTNESS: 13 synthetic stress cases where TRF is most at risk.
-  Exp 5 — H8: what fraction of WLS end-to-end time is spent inside curve_fit?
+  Exp 5 — SOLVER: what fraction of WLS end-to-end time is spent inside curve_fit?
 
-Each experiment saves its results to the shared JSON output so the plan's
-hypothesis table (H3, H8) can be filled in from the output alone.
+Each experiment saves its results to the shared JSON output, so every number
+the run reports can be read back from that file.
 
 Run from the repository root::
 
@@ -23,7 +23,8 @@ Options
 --n_fit_reps      Repeated single-fit calls per peptide for timing (default 100).
 --n_boot_reps     Bootstrap replicates used in Exp 2 (default 200).
 --n_boot_timing   Timing repetitions for the full-pipeline experiment (default 5).
---save            Path for JSON output (default tmp/results/bench_knot_vs_curvefit.json).
+--save            Path for the JSON output (default: bench_knot_vs_curvefit.json in the
+                  repository's untracked results directory).
 --quick           Override to fast settings: n_fit_reps=20, n_boot_reps=100,
                   n_boot_timing=3.
 """
@@ -61,7 +62,7 @@ from loqculate.utils.weights import inverse_sqrt_weights
 
 def _parse_args():
     p = argparse.ArgumentParser(
-        description="C6: PiecewiseCF vs PiecewiseWLS — speed, correctness, robustness"
+        description="PiecewiseCF against PiecewiseWLS: speed, correctness, robustness"
     )
     p.add_argument(
         "--n_fit_reps",
@@ -652,11 +653,11 @@ def exp4_robustness_stress() -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Exp 5 — H8: solver fraction of WLS end-to-end time
+# Exp 5: solver fraction of WLS end-to-end time
 # ---------------------------------------------------------------------------
 
 
-def exp5_h8_solver_fraction(
+def exp5_solver_fraction(
     peptides: dict[str, tuple],
     n_fit_reps: int,
 ) -> dict[str, Any]:
@@ -673,7 +674,7 @@ def exp5_h8_solver_fraction(
     estimate the *relative* cost of the optimizer vs the bootstrap.
     """
     print(f"\n{'=' * 70}")
-    print(f"Exp 5 (H8): WLS solver fraction of end-to-end time  (n_fit_reps={n_fit_reps})")
+    print(f"Exp 5: WLS solver fraction of end-to-end time  (n_fit_reps={n_fit_reps})")
     print(f"{'=' * 70}")
 
     n_boot = 200  # fixed for this experiment to get a meaningful fraction
@@ -761,7 +762,7 @@ def main():
     )
     output["exp3_lod_correctness"] = exp3_lod_correctness(peptides)
     output["exp4_robustness_stress"] = exp4_robustness_stress()
-    output["exp5_h8_solver_fraction"] = exp5_h8_solver_fraction(peptides, args.n_fit_reps)
+    output["exp5_solver_fraction"] = exp5_solver_fraction(peptides, args.n_fit_reps)
 
     # Print overall summary
     print(f"\n{'=' * 70}")
@@ -771,7 +772,7 @@ def main():
     agg2 = output["exp2_full_pipeline_timing"]["aggregate"]
     s3 = output["exp3_lod_correctness"]["summary"]
     s4 = output["exp4_robustness_stress"]["summary"]
-    s5 = output["exp5_h8_solver_fraction"]["aggregate"]
+    s5 = output["exp5_solver_fraction"]["aggregate"]
 
     print(
         f"  Exp 1 — Single-fit speedup (CF vs WLS):         {agg1['median_speedup']:.1f}×  "
@@ -796,7 +797,7 @@ def main():
         f"WLS convergence issues: {s4['wls_convergence_warnings']}"
     )
     print(
-        f"  Exp 5 — H8: estimated curve_fit fraction = {s5['median_estimated_solver_fraction']:.1%}"
+        f"  Exp 5: estimated curve_fit fraction = {s5['median_estimated_solver_fraction']:.1%}"
     )
 
     # Save

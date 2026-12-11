@@ -14,7 +14,7 @@ from loqculate.utils.normal_equations import solve_2x2_wls, weighted_mean
 from loqculate.utils.weights import inverse_sqrt_weights
 
 # ---------------------------------------------------------------------------
-# Demo data fixture (27-peptide reference for H3 and H4)
+# Demo data fixture (the 27 reference peptides)
 # ---------------------------------------------------------------------------
 
 _DEMO_DIR = Path(__file__).parent.parent / "data" / "demo"
@@ -94,7 +94,7 @@ def _count_violations(x: np.ndarray, y: np.ndarray, W: np.ndarray) -> tuple[int,
 
 
 # ---------------------------------------------------------------------------
-# Tests: synthetic known breakpoint (H2)
+# Tests: synthetic known breakpoint
 # ---------------------------------------------------------------------------
 
 
@@ -130,15 +130,15 @@ class TestKnownBreakpoint:
 
     def test_segment_counts(self):
         kr = find_knot(self.X, self.Y, self.W)
-        # noise: x in {0,1,2,3,4} (x <= 4.5) → 5 obs; linear: x in {5,6,7,8} → 4 obs
+        # noise: x in {0,1,2,3,4} (x <= 4.5): 5 obs; linear: x in {5,6,7,8}: 4 obs
         assert kr.n_noise == 5
         assert kr.n_linear == 4
 
     def test_noisy_curve_100_draws(self):
-        """H2: after refinement, fitted slope and noise plateau stay close to
+        """After refinement, fitted slope and noise plateau stay close to
         truth in >= 90 of 100 noisy draws (SNR ~ 10)."""
         rng = np.random.default_rng(7)
-        noise_std = np.std(self.Y) / 10.0  # SNR ≈ 10
+        noise_std = np.std(self.Y) / 10.0  # SNR about 10
         correct = 0
         for _ in range(100):
             y_noisy = self.Y + rng.normal(scale=noise_std, size=len(self.Y))
@@ -152,13 +152,13 @@ class TestKnownBreakpoint:
 
 
 # ---------------------------------------------------------------------------
-# Tests: constraint enforcement (H4)
+# Tests: constraint enforcement
 # ---------------------------------------------------------------------------
 
 
 class TestConstraintViolations:
     def test_violations_occur_on_reference_data(self, reference_peptides):
-        """H4: constraint violations (a<0 or c<b) occur on at least one peptide."""
+        """Constraint violations (a<0 or c<b) occur on at least one peptide."""
         total_neg, total_clamp = 0, 0
         for x, y, W in reference_peptides:
             n_neg, n_clamp = _count_violations(x, y, W)
@@ -166,7 +166,7 @@ class TestConstraintViolations:
             total_clamp += n_clamp
         assert total_neg + total_clamp > 0, (
             "No constraint violations found on reference data. "
-            "The constraints may be vacuous — re-examine the data."
+            "The constraints may be vacuous; re-examine the data."
         )
 
     def test_constraint1_applied_correctly(self):
@@ -189,7 +189,7 @@ class TestConstraintViolations:
 
 
 # ---------------------------------------------------------------------------
-# Module fixture: partition audit (used by H3 tests)
+# Module fixture: partition audit (used by the LOD comparison tests)
 # ---------------------------------------------------------------------------
 
 
@@ -239,12 +239,12 @@ def partition_audit(reference_peptides):
 
 
 # ---------------------------------------------------------------------------
-# Tests: LOD from knot search vs PiecewiseWLS (H3)
+# Tests: LOD from knot search vs PiecewiseWLS
 # ---------------------------------------------------------------------------
 
 
 class TestLODComparison:
-    """H3: characterises the relationship between find_knot and PiecewiseWLS LODs.
+    """Characterises the relationship between find_knot and PiecewiseWLS LODs.
 
     Both methods minimise the identical weighted objective sum(w_i^2 * (y_i - f(x_i))^2).
     PiecewiseWLS uses scipy TRF -- a local optimizer seeded from a single initial
@@ -339,7 +339,7 @@ class TestEdgeCases:
 
     def test_all_rss_tied_lowest_x_wins(self):
         """When all candidates give equal RSS, the first (lowest-x) candidate wins."""
-        # All y equal → all candidates produce total_rss = 0. With slope=0 after
+        # All y equal, so all candidates produce total_rss = 0. With slope=0 after
         # constraint enforcement the refinement step is skipped (a==0), so the
         # discrete knot_x is the reported value.
         x = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
@@ -415,7 +415,7 @@ class TestFitAndConstrainEmptySegments:
     """_fit_and_constrain must not warn or raise when one segment is empty."""
 
     def test_empty_noise_segment_no_warning(self):
-        """k smaller than all x → noise segment is empty."""
+        """k smaller than all x leaves the noise segment empty."""
         import warnings
 
         from loqculate.utils.knot_search import _fit_and_constrain
@@ -423,20 +423,20 @@ class TestFitAndConstrainEmptySegments:
         x = np.array([2.0, 3.0, 4.0, 5.0])
         y = np.array([1.0, 2.0, 3.0, 4.0])
         W = np.ones(4)
-        k = 1.0  # all x > k → noise_mask is all-False
+        k = 1.0  # all x > k, so noise_mask is all-False
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             slope, intercept, c, rss = _fit_and_constrain(x, y, W, k)
 
-        # Model degenerates to pure linear fit; constraint c ≥ intercept fires.
+        # Model degenerates to pure linear fit; constraint c >= intercept fires.
         assert np.isfinite(slope)
         assert np.isfinite(intercept)
         assert c == pytest.approx(intercept)  # clamped up from -inf
         assert rss >= 0.0
 
     def test_empty_linear_segment_no_warning(self):
-        """k >= max(x) → linear segment is empty."""
+        """k >= max(x) leaves the linear segment empty."""
         import warnings
 
         from loqculate.utils.knot_search import _fit_and_constrain
@@ -444,7 +444,7 @@ class TestFitAndConstrainEmptySegments:
         x = np.array([1.0, 2.0, 3.0, 4.0])
         y = np.array([10.0, 10.5, 9.5, 10.0])
         W = np.ones(4)
-        k = 5.0  # all x <= k → lin_mask is all-False
+        k = 5.0  # all x <= k, so lin_mask is all-False
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")

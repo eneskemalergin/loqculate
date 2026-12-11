@@ -208,7 +208,7 @@ class TestEmpiricalCV:
             EmpiricalCV().fit(concs, areas)
 
     def test_two_reps_warns_not_raises(self):
-        """With 2 reps per concentration CV is computable — only a warning."""
+        """With 2 reps per concentration CV is computable, so only a warning."""
         concs = np.repeat([1.0, 10.0, 100.0], 2)
         areas = np.array([495.0, 505.0, 4950.0, 5050.0, 49500.0, 50500.0])
         with pytest.warns(UserWarning, match="replicate"):

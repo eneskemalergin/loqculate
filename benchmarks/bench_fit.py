@@ -46,7 +46,7 @@ def _parse_args():
     p.add_argument('--bootreps', type=int, default=100,
                    help='Bootstrap replicates per fit in the full-fit section (default: 100)')
     p.add_argument('--save', type=str, default=None, metavar='PATH',
-                   help='Write JSON results to PATH (e.g. tmp/results/bench_fit.json)')
+                   help='Write JSON results to PATH (e.g. results/bench_fit.json)')
     return p.parse_args()
 
 

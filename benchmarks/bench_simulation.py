@@ -549,7 +549,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument('--quick', action='store_true',
                    help='Fast smoke-test mode: n_curves=15, n_seeds=30')
     p.add_argument('--save', type=str, default=None, metavar='PATH',
-                   help='Write JSON results to PATH (e.g. tmp/results/bench_simulation.json)')
+                   help='Write JSON results to PATH (e.g. results/bench_simulation.json)')
     return p.parse_args()
 
 

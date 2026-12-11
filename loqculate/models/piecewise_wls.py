@@ -299,7 +299,7 @@ class PiecewiseWLS(CalibrationModel):
             return np.inf
 
         # Intersection of noise plateau (slope=0, intercept=c) and linear
-        # segment (slope=a, intercept=b):  c = a*x_int + b  →  x_int = (c-b)/a
+        # segment (slope=a, intercept=b):  c = a*x_int + b, so x_int = (c-b)/a
         intersection = (b - c) / (0.0 - a)  # noise slope is 0
 
         noise_y = y[x < intersection]

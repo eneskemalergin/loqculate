@@ -169,7 +169,7 @@ def _bootstrap_once_legacy(
     the original script's RNG stream exactly.
 
     IMPORTANT: the original script receives a DataFrame that is already sorted
-    by curvepoint (concentration).  The resulting DataFrame index 0…n-1 maps
+    by curvepoint (concentration).  The resulting DataFrame index 0 to n-1 maps
     to sorted rows, so ``df.sample()`` with a given RNG seed picks the same
     positional rows as the original.  We replicate this by sorting x/y before
     constructing the DataFrame.
@@ -234,7 +234,7 @@ def _calculate_loq_legacy(
     """Single-point LOQ rule from the original calculate_loq().
 
     LOQ = min(boot_x[boot_x > LOD and boot_cv < cv_thresh]).
-    No sliding window — this is the original single-point rule.
+    No sliding window: this is the original single-point rule.
     """
     boot_x = boot["boot_x"]
     boot_cv = boot["cv"]

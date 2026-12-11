@@ -92,7 +92,7 @@ def _parse_args() -> argparse.Namespace:
                    help='Use demo dataset instead of full dataset '
                         '(auto-enabled if data/full/ is absent)')
     p.add_argument('--save', type=str, default=None, metavar='PATH',
-                   help='Write JSON results to PATH (e.g. tmp/results/bench_scale.json)')
+                   help='Write JSON results to PATH (e.g. results/bench_scale.json)')
     return p.parse_args()
 
 

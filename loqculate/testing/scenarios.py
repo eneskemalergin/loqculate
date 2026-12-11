@@ -46,7 +46,7 @@ class _HighCVBounceSimulator(CurveSimulator):
 
 
 SCENARIOS: dict[str, CurveSimulator] = {
-    # Happy path — clear LOD, clear LOQ
+    # Happy path: clear LOD, clear LOQ
     "ideal_curve": CurveSimulator(
         slope=5000.0,
         intercept_linear=200.0,
@@ -57,7 +57,7 @@ SCENARIOS: dict[str, CurveSimulator] = {
         cv=0.08,
         seed=42,
     ),
-    # All areas exactly zero → no bootstrap variance → must not hang
+    # All areas exactly zero: no bootstrap variance, and the fit must not hang
     "all_zero": _AllZeroSimulator(
         slope=0.0,
         intercept_linear=0.0,
@@ -79,7 +79,7 @@ SCENARIOS: dict[str, CurveSimulator] = {
         cv=0.15,
         seed=1,
     ),
-    # Non-monotonic CV with a spike at mid-range → sliding window must catch it
+    # Non-monotonic CV with a spike at mid-range: the sliding window must catch it
     "high_cv_bounce": _HighCVBounceSimulator(
         slope=5000.0,
         intercept_linear=200.0,
@@ -90,7 +90,7 @@ SCENARIOS: dict[str, CurveSimulator] = {
         cv=0.08,
         seed=2,
     ),
-    # Only 4 concentration levels — test min-points validation
+    # Only 4 concentration levels: tests the min-points validation
     "sparse_curve": CurveSimulator(
         slope=5000.0,
         intercept_linear=200.0,
@@ -112,7 +112,7 @@ SCENARIOS: dict[str, CurveSimulator] = {
         cv=0.1,
         seed=4,
     ),
-    # Blank (conc=0) has very low CV — LOQ must NOT be 0
+    # Blank (conc=0) has a very low CV; the LOQ must not be 0
     "blank_only_low_cv": CurveSimulator(
         slope=5000.0,
         intercept_linear=200.0,
@@ -120,10 +120,10 @@ SCENARIOS: dict[str, CurveSimulator] = {
         concentrations=_DEFAULT_CONCS,
         n_replicates=5,  # many reps so blank CV is low
         n_peptides=1,
-        cv=0.02,  # very low noise → blank will have low CV too
+        cv=0.02,  # very low noise, so the blank has a low CV too
         seed=5,
     ),
-    # Five orders of magnitude in x — weight numerical stability
+    # Five orders of magnitude in x: weight numerical stability
     "wide_dynamic_range": CurveSimulator(
         slope=5000.0,
         intercept_linear=200.0,

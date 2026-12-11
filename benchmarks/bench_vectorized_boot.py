@@ -1,4 +1,4 @@
-"""bench_vectorized_boot.py — Comprehensive C6 benchmark: vectorized vs loop bootstrap.
+"""bench_vectorized_boot.py: the vectorized bootstrap against the loop bootstrap.
 
 Examines the vectorized bootstrap path in PiecewiseCF from six orthogonal
 angles so that a single run answers the question "are we gaining any advantage,
@@ -9,9 +9,9 @@ or swapping a good implementation for a bad one?"
   Exp 3 — CORRECTNESS: knot agreement rate + max |cv_diff| on all 27 peptides.
   Exp 4 — GUARD:       memory-limit fallback emits ResourceWarning & stays correct.
   Exp 5 — STABILITY:   LOQ CV across 20 seeds — same stability in both paths.
-  Exp 6 — H9:          Numba @njit compatibility of solve_2x2_wls (informational).
+  Exp 6 — NUMBA:       Numba @njit compatibility of solve_2x2_wls (informational).
 
-The three synthetic profiles match the plan spec:
+The three synthetic profiles:
   sparse  — 6 conc levels × 3 reps = 18 observations
   medium  — 9 conc levels × 5 reps = 45 observations
   dense   — 14 conc levels × 5 reps = 70 observations
@@ -26,7 +26,8 @@ Options
 --n_reps_list   Comma-separated n_reps to sweep in Exp 1 (default 50,100,200,500).
 --n_timing      Timing repetitions per (profile, n_reps) pair (default 5).
 --n_seeds       Number of seeds for Exp 5 stability test (default 20).
---save          Path for JSON output (default tmp/results/bench_vectorized_boot.json).
+--save          Path for the JSON output (default: bench_vectorized_boot.json in the
+                  repository's untracked results directory).
 --quick         Fast mode: n_reps_list=50,100, n_timing=3, n_seeds=10.
 """
 
@@ -70,7 +71,7 @@ from loqculate.utils.weights import inverse_sqrt_weights  # noqa: E402
 
 def _parse_args():
     p = argparse.ArgumentParser(
-        description="C6: vectorized vs loop bootstrap — speed/memory/correctness/stability"
+        description="Vectorized against loop bootstrap: speed, memory, correctness, stability"
     )
     p.add_argument(
         "--n_reps_list",
@@ -624,15 +625,14 @@ def exp5_stability_seeds(
 
 
 # ---------------------------------------------------------------------------
-# Exp 6 — H9: Numba compatibility check
+# Exp 6: Numba compatibility check
 # ---------------------------------------------------------------------------
 
 
-def exp6_h9_numba() -> dict[str, Any]:
+def exp6_numba() -> dict[str, Any]:
     """Check whether solve_2x2_wls is compatible with Numba @njit.
 
-    Informational only — not a production change.  Records the result in the
-    H9 row of the hypothesis table.
+    Informational only; it changes nothing in the package.
 
     Procedure:
       1. Try to import numba.
@@ -643,7 +643,7 @@ def exp6_h9_numba() -> dict[str, Any]:
          error so it can be addressed if Numba support is desired in future.
     """
     print(f"\n{'=' * 70}")
-    print("Exp 6 (H9): Numba @njit compatibility of solve_2x2_wls")
+    print("Exp 6: Numba @njit compatibility of solve_2x2_wls")
     print(f"{'=' * 70}")
 
     from loqculate.utils.normal_equations import solve_2x2_wls
@@ -686,13 +686,13 @@ def exp6_h9_numba() -> dict[str, Any]:
 
             print(f"  Compilation + first call: {compile_ms:.0f} ms")
             print(f"  Output matches: slope={slope_ok}, intercept={intercept_ok}")
-            print("  H9 result: COMPATIBLE")
+            print("  Numba result: COMPATIBLE")
 
             result.update(
                 {
                     "compile_ms": float(compile_ms),
                     "output_matches": bool(slope_ok and intercept_ok),
-                    "h9_result": "COMPATIBLE",
+                    "numba_result": "COMPATIBLE",
                 }
             )
 
@@ -700,22 +700,22 @@ def exp6_h9_numba() -> dict[str, Any]:
             err_type = type(e).__name__
             err_msg = str(e)
             print(f"  Compilation failed: {err_type}: {err_msg[:120]}")
-            print(f"  H9 result: INCOMPATIBLE — {err_type}")
+            print(f"  Numba result: INCOMPATIBLE ({err_type})")
             result.update(
                 {
-                    "h9_result": "INCOMPATIBLE",
+                    "numba_result": "INCOMPATIBLE",
                     "error_type": err_type,
                     "error_msg": err_msg[:200],
                 }
             )
 
     except ImportError:
-        print("  Numba not installed (pip install numba to test H9).")
-        print("  H9 result: NUMBA_NOT_AVAILABLE")
+        print("  Numba not installed (pip install numba to run this check).")
+        print("  Numba result: NUMBA_NOT_AVAILABLE")
         result.update(
             {
                 "numba_available": False,
-                "h9_result": "NUMBA_NOT_AVAILABLE",
+                "numba_result": "NUMBA_NOT_AVAILABLE",
             }
         )
 
@@ -753,7 +753,7 @@ def main():
     output["exp3_correctness"] = exp3_correctness_audit(peptides, n_reps=200, seed=42)
     output["exp4_guard"] = exp4_guard_robustness(peptides, n_reps=200, seed=42)
     output["exp5_stability"] = exp5_stability_seeds(peptides, n_seeds=args.n_seeds, n_reps=200)
-    output["exp6_h9"] = exp6_h9_numba()
+    output["exp6_numba"] = exp6_numba()
 
     # Overall summary
     print(f"\n{'=' * 70}")
@@ -787,8 +787,8 @@ def main():
     s5 = output["exp5_stability"]["summary"]
     print(f"  Stability CV ratio (vec/loop): {s5['median_cv_ratio']:.4f}  (ideal = 1.0000)")
 
-    h9 = output["exp6_h9"].get("h9_result", "UNKNOWN")
-    print(f"  H9 (Numba):  {h9}")
+    numba_result = output["exp6_numba"].get("numba_result", "UNKNOWN")
+    print(f"  Numba:  {numba_result}")
 
     # Save
     out_path = Path(args.save)
