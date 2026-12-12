@@ -7,7 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [0.4.2] - 2026-12-11
+
+Correctness release. Input files are checked before any join, a `fit` run keeps one row per peptide and never loses an earlier table, each model gets the flags it takes, and the Pino 2020 ports state where they differ from the scripts. With the default flags, LOD and LOQ values on the datasets in `data/` do not change; inputs the models cannot use now raise an error or are reported instead of giving numbers. A failed fit is written as `nan`, and `fit` exits 1 when peptides were not processed or none has a result.
 
 ### Changed
 
